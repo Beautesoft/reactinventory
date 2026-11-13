@@ -45,7 +45,9 @@ import { toast, Toaster } from "sonner";
 // import moment from "moment";
 import moment from "moment-timezone";
 import apiService from "@/services/apiService";
+import { batchExchangeMessage, logStktrnPost, writeInventoryLog } from "@/services/inventoryLog";
 import apiService1 from "@/services/apiService1";
+import { applyNoBatchQtyChange, noBatchRowFilter, storedNoBatchExpiry } from "@/services/noBatchStock";
 import { claimControlNumber } from "@/utils/controlNo";
 import ReverseDocumentButton from "@/components/ReverseDocumentButton";
 
@@ -310,8 +312,11 @@ const EditDialog = memo(
       }
 
       // Auto-calculate expiry date if not provided and creating new batch
+      const expiryOn = getConfigValue("EXPIRY_DATE") === "Yes";
+      const batchOn = getConfigValue("BATCH_NO") === "Yes";
+      const stockExpiryLocked = !batchOn && editData?.expiryFromStock;
       let finalExpiryDate = editData?.docExpdate;
-      if (getConfigValue('BATCH_NO') === "Yes" && !useExistingBatch && !finalExpiryDate) {
+      if (expiryOn && !stockExpiryLocked && !finalExpiryDate && (!batchOn || !useExistingBatch)) {
         finalExpiryDate = calculateDefaultExpiryDate();
       }
 
@@ -467,6 +472,9 @@ const EditDialog = memo(
                     )}
                   </div>
                 </div>
+              </>
+            )}
+            {getConfigValue("EXPIRY_DATE") === "Yes" && (
                 <div className="space-y-2">
                   <Label htmlFor="expiry">Expiry Date</Label>
                   <Input
@@ -475,20 +483,28 @@ const EditDialog = memo(
                     value={editData?.docExpdate || ""}
                     onChange={(e) => onEditCart(e, "docExpdate")}
                     className="w-full"
-                    disabled={urlStatus == 7 || (useExistingBatch && selectedBatch?.expDate)}
+                    disabled={
+                      urlStatus == 7 ||
+                      (getConfigValue("BATCH_NO") !== "Yes" && editData?.expiryFromStock) ||
+                      (useExistingBatch && selectedBatch?.expDate)
+                    }
                   />
+                  {getConfigValue("BATCH_NO") !== "Yes" && editData?.expiryFromStock && (
+                    <p className="text-xs text-gray-500">
+                      This date is already on stock. Change it on Stock Balance.
+                    </p>
+                  )}
                   {isExpiryReadOnly && (
                     <p className="text-xs text-blue-500">
                       Expiry date is auto-filled from existing batch
                     </p>
                   )}
-                  {!useExistingBatch && (
+                  {!editData?.expiryFromStock && !useExistingBatch && (
                     <p className="text-xs text-gray-500">
                       Default expiry date is set to {getConfigValue('DEFAULT_EXPIRY_DAYS') || 365} days from today
                     </p>
                   )}
                 </div>
-              </>
             )}
             <div className="space-y-2">
               <Label htmlFor="remarks">Remarks</Label>
@@ -1364,9 +1380,26 @@ function AddGrn({ docData }) {
         })
       );
 
-      const enrichedItems = (
+      let enrichedItems = (
         await enrichStockItemsWithDecimalFlag(reconstructedItems)
       ).map(roundStockLineMoney);
+
+      if (
+        getConfigValue("BATCH_NO") !== "Yes" &&
+        getConfigValue("EXPIRY_DATE") === "Yes"
+      ) {
+        enrichedItems = await Promise.all(
+          enrichedItems.map(async (item) => {
+            const stored = await storedNoBatchExpiry(
+              item.itemcode,
+              userDetails?.siteCode,
+              item.docUom
+            ).catch(() => "");
+            if (!stored) return { ...item, expiryFromStock: false };
+            return { ...item, docExpdate: stored, expiryFromStock: true };
+          })
+        );
+      }
 
       setCartItems(enrichedItems);
       setCartData(enrichedItems);
@@ -1544,18 +1577,21 @@ function AddGrn({ docData }) {
             `Batch number is required for item ${itemNumber}: ${itemDesc}. Please click the edit icon to add batch number.`
           );
         }
-        
-        // Check for expiry date when EXPIRY_DATE config is enabled
-        if (getConfigValue('EXPIRY_DATE') === "Yes") {
-          const hasExpiryDate = item.docExpdate || 
-                               (item.batchDetails?.individualBatches?.some(b => b.expDate)) ||
-                               (item.selectedBatches?.batchDetails?.some(b => b.expDate));
-          
-          if (!hasExpiryDate) {
-            errors.push(
-              `Expiry date is required for item ${itemNumber}: ${itemDesc}. Please click the edit icon to add expiry date.`
-            );
-          }
+      });
+    }
+
+    if (getConfigValue("EXPIRY_DATE") === "Yes") {
+      cart.forEach((item, index) => {
+        const itemDesc = item.itemdesc || item.itemcode;
+        const itemNumber = index + 1;
+        const hasExpiryDate = item.docExpdate ||
+                             (item.batchDetails?.individualBatches?.some(b => b.expDate)) ||
+                             (item.selectedBatches?.batchDetails?.some(b => b.expDate));
+
+        if (!hasExpiryDate) {
+          errors.push(
+            `Expiry date is required for item ${itemNumber}: ${itemDesc}. Please click the edit icon to add expiry date.`
+          );
         }
       });
     }
@@ -1668,7 +1704,7 @@ function AddGrn({ docData }) {
     [editingIndex]
   );
 
-  const editPopup = (item, index) => {
+  const editPopup = async (item, index) => {
     setIsBatchEdit(false);
     console.log(item, "item");
 
@@ -1715,6 +1751,22 @@ function AddGrn({ docData }) {
       expiryDate = calculateDefaultExpiryDate();
     }
 
+    let expiryFromStock = !!item.expiryFromStock;
+    if (
+      getConfigValue("BATCH_NO") !== "Yes" &&
+      getConfigValue("EXPIRY_DATE") === "Yes"
+    ) {
+      const stored = await storedNoBatchExpiry(
+        item.itemcode,
+        userDetails?.siteCode,
+        item.docUom
+      ).catch(() => "");
+      if (stored) {
+        expiryDate = stored;
+        expiryFromStock = true;
+      }
+    }
+
     console.log("Original docExpdate:", item.docExpdate);
     console.log("Processed expiryDate:", expiryDate);
 
@@ -1723,6 +1775,7 @@ function AddGrn({ docData }) {
       docQty: Number(item.docQty) || 0,
       docPrice: Number(item.docPrice) || 0,
       docExpdate: expiryDate,
+      expiryFromStock,
       itemRemark: item.itemRemark || "",
       docBatchNo: item.docBatchNo || "",
     };
@@ -1753,7 +1806,7 @@ function AddGrn({ docData }) {
     );
   };
 
-  const addToCart = (index, item) => {
+  const addToCart = async (index, item) => {
     if (isEmptyOrInvalidQty(item.Qty)) {
       toast.error("Please enter a valid quantity");
       return;
@@ -1775,6 +1828,24 @@ function AddGrn({ docData }) {
       calculatedPrice: price,
       amount,
     });
+
+    let docExpdate =
+      getConfigValue("EXPIRY_DATE") === "Yes" ? calculateDefaultExpiryDate() : "";
+    let expiryFromStock = false;
+    if (
+      getConfigValue("BATCH_NO") !== "Yes" &&
+      getConfigValue("EXPIRY_DATE") === "Yes"
+    ) {
+      const stored = await storedNoBatchExpiry(
+        item.stockCode,
+        userDetails?.siteCode,
+        item.uom || ""
+      ).catch(() => "");
+      if (stored) {
+        docExpdate = stored;
+        expiryFromStock = true;
+      }
+    }
 
     const newCartItem = {
       id: cartData.length + 1,
@@ -1799,8 +1870,8 @@ function AddGrn({ docData }) {
       createUser: userDetails?.username || "SYSTEM",
       createDate: stockHdrs.docDate,
       docUom: item.uom || "",
-      // Only set docExpdate if batch functionality is enabled and we have a valid date
-      docExpdate: "",
+      docExpdate,
+      expiryFromStock,
 
       itmBrand: item.brandCode,
       itmRange: item.rangeCode,
@@ -1970,7 +2041,23 @@ function AddGrn({ docData }) {
 
               await apiService
                 .post("ItemBatches/updateqty", batchUpdate)
+                .then(async (updated) => {
+                  await writeInventoryLog({
+                    trnDocNo: docNo,
+                    itemCode: d.itemcode,
+                    loginUser: userDetails.username,
+                    siteCode: userDetails.siteCode,
+                    logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                  });
+                })
                 .catch(async (err) => {
+                  await writeInventoryLog({
+                    trnDocNo: docNo,
+                    itemCode: d.itemcode,
+                    loginUser: userDetails.username,
+                    siteCode: userDetails.siteCode,
+                    logMsg: batchExchangeMessage(batchUpdate, null, err),
+                  });
                   console.error(`Error updating batch ${batch.batchNo}:`, err);
                 });
             } else {
@@ -1998,20 +2085,21 @@ function AddGrn({ docData }) {
           }
         }
       } else {
-        // Without batch functionality, don't include batch-related fields
-        const batchUpdate = {
-          itemcode: trimmedItemCode,
-          sitecode: userDetails.siteCode,
+        await applyNoBatchQtyChange({
+          itemCode: trimmedItemCode,
+          siteCode: userDetails.siteCode,
           uom: d.itemUom,
-          qty: Number(d.trnQty),
-          batchcost: 0,
-        };
-
-        await apiService
-          .post("ItemBatches/updateqty", batchUpdate)
-          .catch(async (err) => {
-            console.error(`Error updating item without batch:`, err);
-          });
+          qtyDelta: Number(d.trnQty),
+          expDate: getConfigValue("EXPIRY_DATE") === "Yes" ? d.docExpdate : null,
+          audit: {
+            trnDocNo: d.trnDocno,
+            itemCode: d.itemcode,
+            loginUser: userDetails.username,
+            siteCode: userDetails.siteCode,
+          },
+        }).catch(async (err) => {
+          console.error(`Error updating item without batch:`, err);
+        });
       }
     }
   };
@@ -2372,7 +2460,26 @@ function AddGrn({ docData }) {
                 docExpdate: item.docExpdate,
               };
 
-              await apiService.post("Stktrns", newStktrns);
+              let insertedStktrn;
+              try {
+                insertedStktrn = await apiService.post("Stktrns", newStktrns);
+              } catch (err) {
+                await logStktrnPost({
+                  trnDocNo: docNo,
+                  loginUser: userDetails.username,
+                  siteCode: userDetails.siteCode,
+                  sent: newStktrns,
+                  error: err,
+                });
+                throw err;
+              }
+              await logStktrnPost({
+                trnDocNo: docNo,
+                loginUser: userDetails.username,
+                siteCode: userDetails.siteCode,
+                sent: newStktrns,
+                response: insertedStktrn,
+              });
               console.log(
                 `Inserted new Stktrns for item: ${item.itemcode} with corrected balances`
               );
@@ -2472,15 +2579,11 @@ function AddGrn({ docData }) {
                 `Processing ItemBatch update with BATCH_NO=No for ${item.itemcode}`
               );
 
-              const singleBatchFilter = {
-                where: {
-                  and: [
-                    { itemCode: trimmedItemCode },
-                    { siteCode: userDetails.siteCode },
-                    { uom: item.docUom },
-                  ],
-                },
-              };
+              const singleBatchFilter = noBatchRowFilter(
+                trimmedItemCode,
+                userDetails.siteCode,
+                item.docUom
+              );
 
               try {
                 const existingBatch = await apiService.get(
@@ -2802,6 +2905,24 @@ function AddGrn({ docData }) {
         }
       }
 
+      // A no-batch row that already has a date keeps that date on the document too.
+      if (
+        getConfigValue("BATCH_NO") !== "Yes" &&
+        getConfigValue("EXPIRY_DATE") === "Yes"
+      ) {
+        details = await Promise.all(
+          details.map(async (item) => {
+            const stored = await storedNoBatchExpiry(
+              item.itemcode,
+              userDetails?.siteCode,
+              item.docUom
+            ).catch(() => "");
+            if (!stored) return item;
+            return { ...item, docExpdate: stored, expiryFromStock: true };
+          })
+        );
+      }
+
       // Auto-calculate expiry dates for items that don't have them before posting
       if (type === "post" && getConfigValue('BATCH_NO') === "Yes") {
         details = details.map(item => ({
@@ -2823,7 +2944,7 @@ function AddGrn({ docData }) {
           logMsg: `Post Started on ${new Date().toISOString()}`,
           createdDate: new Date().toISOString().split("T")[0],
         };
-        // await apiService.post("Inventorylogs", inventoryLog);
+        await writeInventoryLog(inventoryLog);
 
         let batchId;
         console.log(details, "details");
@@ -2884,7 +3005,7 @@ function AddGrn({ docData }) {
               logMsg: `Itemonqties API failed for ${d.itemcode}: ${error.message}`,
               createdDate: new Date().toISOString().split("T")[0],
             };
-            // await apiService.post("Inventorylogs", errorLog);
+            await writeInventoryLog(errorLog);
             balanceMap.set(key, { qty: 0, cost: 0 });
             continue;
           }
@@ -2904,7 +3025,7 @@ function AddGrn({ docData }) {
               logMsg: `No data found in Itemonqties for ${d.itemcode}`,
               createdDate: new Date().toISOString().split("T")[0],
             };
-            // await apiService.post("Inventorylogs", errorLog);
+            await writeInventoryLog(errorLog);
             balanceMap.set(key, { qty: 0, cost: 0 });
           }
         }
@@ -2939,7 +3060,19 @@ function AddGrn({ docData }) {
 
           // const data=
 
-          const stktrnsResponse = await apiService.post("Stktrns", stktrns);
+          let stktrnsResponse;
+          try {
+            stktrnsResponse = await apiService.post("Stktrns", stktrns);
+          } catch (err) {
+            await logStktrnPost({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              sent: stktrns,
+              error: err,
+            });
+            throw err;
+          }
           
           // Update stktrns records with response IDs
           if (stktrnsResponse && Array.isArray(stktrnsResponse)) {
@@ -2955,23 +3088,13 @@ function AddGrn({ docData }) {
           await createStktrnbatchesRecords(stktrns, groupedDetails, "grn");
 
           // 9) Per-item log and (optional) BatchSNO GET
-          for (const d of stktrns) {
-            // Log stktrns insert
-            const insertLog = {
-              trnDocNo: docNo,
-              itemCode: d.itemcode,
-              loginUser: userDetails.username,
-              siteCode: userDetails.siteCode,
-              logMsg: `${d.itemcode} Inserted on stktrn Table`,
-              createdDate: new Date().toISOString().split("T")[0],
-            };
-            // Optionally call Sequoia batchSNO
-            // if (process.env.REACT_APP_BATCH_SNO === "Yes") {
-            //   const url = `${process.env.REACT_APP_SEQUOIA_URI}api/postItemBatchSno?docNo=${docNo}&itemCode=${d.itemcode}&uom=${d.itemUom}&itemsiteCode=${userDetails.siteCode}&Qty=${d.trnQty}&ExpDate=${d.docExpdate}`;
-            //   await fetch(url); // Fire-and-forget
-            // }
-            // await apiService.post("Inventorylogs", insertLog);
-          }
+          await logStktrnPost({
+            trnDocNo: docNo,
+            loginUser: userDetails.username,
+            siteCode: userDetails.siteCode,
+            sent: stktrns,
+            response: stktrnsResponse,
+          });
 
           // 10) Update ItemBatches quantity - Handle multiple batches separately
           await updateItemBatchesForMultipleBatches(stktrns, groupedDetails, docNo);
@@ -2984,7 +3107,7 @@ function AddGrn({ docData }) {
             logMsg: "stktrn already exists",
             createdDate: new Date().toISOString().split("T")[0],
           };
-          // await apiService.post("Inventorylogs", existsLog);
+          await writeInventoryLog(existsLog);
         }
 
         // 11) Final header status update to 7 - Only after all operations are complete
@@ -3069,11 +3192,16 @@ function AddGrn({ docData }) {
             formatOrdMemo4Pair(fields.docExpdate, item.docQty) || "";
         }
 
-        return { 
-          ...item, 
+        const next = {
+          ...item,
           ...fields,
-          ...ordMemoFields 
+          ...ordMemoFields,
         };
+        if (getConfigValue("BATCH_NO") !== "Yes" && item.expiryFromStock) {
+          next.docExpdate = item.docExpdate;
+          next.expiryFromStock = true;
+        }
+        return next;
       })
     );
     setShowEditDialog(false);
@@ -3643,11 +3771,11 @@ function AddGrn({ docData }) {
                         Amount
                       </TableHead>
                     )}
+                    {getConfigValue("EXPIRY_DATE") === "Yes" && (
+                      <TableHead>Expiry Date</TableHead>
+                    )}
                     {getConfigValue('BATCH_NO') === "Yes" && (
-                      <>
-                        <TableHead>Expiry Date</TableHead>
-                        <TableHead>Batch No</TableHead>
-                      </>
+                      <TableHead>Batch No</TableHead>
                     )}
                     <TableHead>Remarks</TableHead>
                     {urlStatus != 7 ||
@@ -3717,13 +3845,13 @@ function AddGrn({ docData }) {
                               {isNaN(item.docAmt) ? "0.00" : roundMoney(item.docAmt).toFixed(2)}
                             </TableCell>
                           )}
+                          {getConfigValue("EXPIRY_DATE") === "Yes" && (
+                            <TableCell>
+                              {format_Date(item.docExpdate)}
+                            </TableCell>
+                          )}
                           {getConfigValue('BATCH_NO') === "Yes" && (
-                            <>
-                              <TableCell>
-                                {format_Date(item.docExpdate)}
-                              </TableCell>
-                              <TableCell>{item?.docBatchNo ?? "-"}</TableCell>
-                            </>
+                            <TableCell>{item?.docBatchNo ?? "-"}</TableCell>
                           )}
                           <TableCell>{item.itemRemark ?? "-"}</TableCell>
 
@@ -3779,6 +3907,8 @@ function AddGrn({ docData }) {
                             {calculateTotals(cartData).totalAmt.toFixed(2)}
                           </TableCell>
                         )}
+                        {getConfigValue("EXPIRY_DATE") === "Yes" &&
+                          getConfigValue("BATCH_NO") !== "Yes" && <TableCell />}
                         {getConfigValue('BATCH_NO') === "Yes" ? (
                           <TableCell
                             colSpan={

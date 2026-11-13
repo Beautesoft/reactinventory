@@ -25,3 +25,17 @@ export function pickItemBatch(rows, { batchNo, expDate } = {}) {
 export function storedExpiryDay(row) {
   return expiryDay(row?.expDate);
 }
+
+export function isBlankBatchNo(batchNo) {
+  return String(batchNo ?? "").trim() === "";
+}
+
+/**
+ * One no-batch row holds one date. A later receipt keeps the date already stored.
+ * A reduction never writes a date.
+ */
+export function expiryForNoBatchWrite(existingExpDate, incomingExpDate, qtyDelta) {
+  if (!(Number(qtyDelta) > 0)) return "";
+  if (expiryDay(existingExpDate)) return "";
+  return expiryDay(incomingExpDate);
+}

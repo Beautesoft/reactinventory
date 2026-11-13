@@ -1,4 +1,6 @@
 import apiService from "./apiService";
+import { batchExchangeMessage, logStktrnPost, writeInventoryLog } from "./inventoryLog";
+import { applyNoBatchQtyChange } from "./noBatchStock";
 import {
   getConfigValue,
   isVoidDocStatus,
@@ -139,17 +141,37 @@ async function undoItemBatches(stktrn, batches) {
         batchcost: 0,
         batchno: batch.batchNo || "No Batch",
       };
-      await apiService.post("ItemBatches/updateqty", payload);
+      try {
+        const result = await apiService.post("ItemBatches/updateqty", payload);
+        await writeInventoryLog({
+          trnDocNo: stktrn.trnDocno,
+          itemCode: stktrn.itemcode,
+          siteCode: sitecode,
+          logMsg: batchExchangeMessage(payload, result, null),
+        });
+      } catch (err) {
+        await writeInventoryLog({
+          trnDocNo: stktrn.trnDocno,
+          itemCode: stktrn.itemcode,
+          siteCode: sitecode,
+          logMsg: batchExchangeMessage(payload, null, err),
+        });
+        throw err;
+      }
     }
     return;
   }
 
-  await apiService.post("ItemBatches/updateqty", {
-    itemcode,
-    sitecode,
+  await applyNoBatchQtyChange({
+    itemCode: itemcode,
+    siteCode: sitecode,
     uom,
-    qty: reverseQtyForStktrn(stktrn.trnQty),
-    batchcost: 0,
+    qtyDelta: reverseQtyForStktrn(stktrn.trnQty),
+    audit: {
+      trnDocNo: stktrn.trnDocno,
+      itemCode: stktrn.itemcode,
+      siteCode: sitecode,
+    },
   });
 }
 
@@ -226,7 +248,24 @@ async function insertReverseStktrn(original, reverseQty) {
   const onHandAfter =
     onHand == null ? null : Number(onHand) + Number(reverseQty);
   const payload = buildReverseStktrn(original, reverseQty, onHandAfter);
-  const created = await apiService.post("Stktrns", [payload]);
+  let created;
+  try {
+    created = await apiService.post("Stktrns", [payload]);
+  } catch (err) {
+    await logStktrnPost({
+      trnDocNo: original.trnDocno,
+      siteCode: original.storeNo,
+      sent: payload,
+      error: err,
+    });
+    throw err;
+  }
+  await logStktrnPost({
+    trnDocNo: original.trnDocno,
+    siteCode: original.storeNo,
+    sent: payload,
+    response: created,
+  });
   if (Array.isArray(created)) return created[0];
   return created;
 }

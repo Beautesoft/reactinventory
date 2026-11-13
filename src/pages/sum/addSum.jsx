@@ -35,6 +35,8 @@ import {
 import { toast, Toaster } from "sonner";
 import moment from "moment";
 import apiService from "@/services/apiService";
+import { batchExchangeMessage, logStktrnPost, writeInventoryLog } from "@/services/inventoryLog";
+import { applyNoBatchQtyChange } from "@/services/noBatchStock";
 import { persistFefoMemosOnDocumentLines } from "@/services/gtiBatchTransferEngine";
 import { claimControlNumber } from "@/utils/controlNo";
 import ReverseDocumentButton from "@/components/ReverseDocumentButton";
@@ -2365,6 +2367,13 @@ function AddSum({ docData }) {
             const key = `${d.itemcode}-${d.itemUom}`;
             if (error) {
               balanceMap.set(key, { qty: 0, cost: 0, batchCost: 0 });
+              await writeInventoryLog({
+                trnDocNo: docNo,
+                itemCode: d.itemcode,
+                loginUser: userDetails.username,
+                siteCode: userDetails.siteCode,
+                logMsg: `Itemonqties API failed for ${d.itemcode}: ${error.message}`,
+              });
               continue;
             }
             const list = Array.isArray(resp) ? resp : resp != null && typeof resp === "object" ? [resp] : [];
@@ -2402,8 +2411,26 @@ function AddSum({ docData }) {
           );
 
           if (stkResp.length === 0) {
+            await writeInventoryLog({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              logMsg: `Post started ${new Date().toISOString()}`,
+            });
             // Post Stktrns
-            const stktrnsResponse = await apiService.post("Stktrns", stktrns);
+            let stktrnsResponse;
+            try {
+              stktrnsResponse = await apiService.post("Stktrns", stktrns);
+            } catch (err) {
+              await logStktrnPost({
+                trnDocNo: docNo,
+                loginUser: userDetails.username,
+                siteCode: userDetails.siteCode,
+                sent: stktrns,
+                error: err,
+              });
+              throw err;
+            }
             
             // Update IDs
             if (stktrnsResponse && Array.isArray(stktrnsResponse)) {
@@ -2413,6 +2440,13 @@ function AddSum({ docData }) {
                 }
               });
             }
+            await logStktrnPost({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              sent: stktrns,
+              response: stktrnsResponse,
+            });
 
             // Create Batch Records
             await createStktrnbatchesRecords(stktrns, "usage");
@@ -2438,15 +2472,23 @@ function AddSum({ docData }) {
 
                     await apiService
                       .post("ItemBatches/updateqty", batchUpdate)
-                      .catch(async (err) => {
-                        const errorLog = {
+                      .then(async (updated) => {
+                        await writeInventoryLog({
                           trnDocNo: docNo,
                           itemCode: cartItem.itemcode,
                           loginUser: userDetails.username,
                           siteCode: userDetails.siteCode,
-                          logMsg: `ItemBatches/updateqty specific batch error: ${err.message}`,
-                          createdDate: new Date().toISOString().split("T")[0],
-                        };
+                          logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                        });
+                      })
+                      .catch(async (err) => {
+                        await writeInventoryLog({
+                          trnDocNo: docNo,
+                          itemCode: cartItem.itemcode,
+                          loginUser: userDetails.username,
+                          siteCode: userDetails.siteCode,
+                          logMsg: batchExchangeMessage(batchUpdate, null, err),
+                        });
                         console.error(`❌ Error updating ItemBatches for ${batchDetail.batchNo}:`, err);
                       });
                   }
@@ -2463,15 +2505,23 @@ function AddSum({ docData }) {
 
                     await apiService
                       .post("ItemBatches/updateqty", batchUpdate)
-                      .catch(async (err) => {
-                        const errorLog = {
+                      .then(async (updated) => {
+                        await writeInventoryLog({
                           trnDocNo: docNo,
                           itemCode: cartItem.itemcode,
                           loginUser: userDetails.username,
                           siteCode: userDetails.siteCode,
-                          logMsg: `ItemBatches/updateqty no batch error: ${err.message}`,
-                          createdDate: new Date().toISOString().split("T")[0],
-                        };
+                          logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                        });
+                      })
+                      .catch(async (err) => {
+                        await writeInventoryLog({
+                          trnDocNo: docNo,
+                          itemCode: cartItem.itemcode,
+                          loginUser: userDetails.username,
+                          siteCode: userDetails.siteCode,
+                          logMsg: batchExchangeMessage(batchUpdate, null, err),
+                        });
                         console.error(`❌ Error updating ItemBatches for No Batch:`, err);
                       });
                   }
@@ -2491,15 +2541,23 @@ function AddSum({ docData }) {
 
                     await apiService
                       .post("ItemBatches/updateqty", batchUpdate)
-                      .catch(async (err) => {
-                        const errorLog = {
+                      .then(async (updated) => {
+                        await writeInventoryLog({
                           trnDocNo: docNo,
                           itemCode: cartItem.itemcode,
                           loginUser: userDetails.username,
                           siteCode: userDetails.siteCode,
-                          logMsg: `ItemBatches/updateqty FEFO error: ${err.message}`,
-                          createdDate: new Date().toISOString().split("T")[0],
-                        };
+                          logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                        });
+                      })
+                      .catch(async (err) => {
+                        await writeInventoryLog({
+                          trnDocNo: docNo,
+                          itemCode: cartItem.itemcode,
+                          loginUser: userDetails.username,
+                          siteCode: userDetails.siteCode,
+                          logMsg: batchExchangeMessage(batchUpdate, null, err),
+                        });
                         console.error(`❌ Error updating ItemBatches for ${fefoBatch.batchNo}:`, err);
                       });
                   }
@@ -2510,16 +2568,18 @@ function AddSum({ docData }) {
               for (const cartItem of processedDetails) {
                 const trimmedItemCode = cartItem.itemcode.replace(/0000$/, "");
                 
-                const batchUpdate = {
-                  itemcode: trimmedItemCode,
-                  sitecode: userDetails.siteCode,
+                await applyNoBatchQtyChange({
+                  itemCode: trimmedItemCode,
+                  siteCode: userDetails.siteCode,
                   uom: cartItem.docUom,
-                  qty: -Number(cartItem.docQty), // Negative for usage
-                  batchcost: 0,
-                };
-
-                await apiService
-                  .post("ItemBatches/updateqty", batchUpdate)
+                  qtyDelta: -Number(cartItem.docQty),
+                  audit: {
+                    trnDocNo: docNo,
+                    itemCode: cartItem.itemcode,
+                    loginUser: userDetails.username,
+                    siteCode: userDetails.siteCode,
+                  },
+                })
                   .catch(async (err) => {
                     const errorLog = {
                       trnDocNo: docNo,
@@ -2529,10 +2589,18 @@ function AddSum({ docData }) {
                       logMsg: `ItemBatches/updateqty ${err.message}`,
                       createdDate: new Date().toISOString().split("T")[0],
                     };
+                    await writeInventoryLog(errorLog);
                     console.error(`❌ Error updating ItemBatches:`, err);
                   });
               }
             }
+          } else {
+            await writeInventoryLog({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              logMsg: "stktrn already exists",
+            });
           }
 
           if (getConfigValue("BATCH_NO") === "Yes" && processedDetails?.length) {

@@ -1,5 +1,6 @@
 import moment from "moment-timezone";
 import apiService from "./apiService";
+import { batchExchangeMessage, logStktrnPost, writeInventoryLog } from "./inventoryLog";
 import {
   getConfigValue,
   normalizeExpDate,
@@ -17,6 +18,27 @@ import {
 import { pickItemBatch } from "@/utils/itemBatchMatch";
 
 const trimItemCode = (itemcode) => String(itemcode || "").replace(/0000$/, "");
+
+async function postLoggedBatchQty(trnDocno, itemcode, siteCode, payload) {
+  try {
+    const result = await apiService.post("ItemBatches/updateqty", payload);
+    await writeInventoryLog({
+      trnDocNo: trnDocno,
+      itemCode: itemcode || payload.itemcode,
+      siteCode: siteCode || payload.sitecode,
+      logMsg: batchExchangeMessage(payload, result, null),
+    });
+    return result;
+  } catch (err) {
+    await writeInventoryLog({
+      trnDocNo: trnDocno,
+      itemCode: itemcode || payload.itemcode,
+      siteCode: siteCode || payload.sitecode,
+      logMsg: batchExchangeMessage(payload, null, err),
+    });
+    throw err;
+  }
+}
 
 const parseTransferType = (ordMemo1) => {
   const raw = String(ordMemo1 || "fefo").toLowerCase();
@@ -379,13 +401,32 @@ const postStktrnsIfNotExists = async (stktrns, docNo, storeNo) => {
   const stkResp = await apiService.get(
     `Stktrns?filter=${encodeURIComponent(JSON.stringify(chkFilter))}`
   );
-  if (stkResp.length > 0) return { inserted: false, records: stkResp };
-  const response = await apiService.post("Stktrns", stktrns);
+  if (stkResp.length > 0) {
+    await writeInventoryLog({
+      trnDocNo: docNo,
+      siteCode: storeNo,
+      logMsg: "stktrn already exists",
+    });
+    return { inserted: false, records: stkResp };
+  }
+  let response;
+  try {
+    response = await apiService.post("Stktrns", stktrns);
+  } catch (err) {
+    await logStktrnPost({ trnDocNo: docNo, siteCode: storeNo, sent: stktrns, error: err });
+    throw err;
+  }
   if (response && Array.isArray(response)) {
     stktrns.forEach((record, index) => {
       if (response[index]?.id) record.id = response[index].id;
     });
   }
+  await logStktrnPost({
+    trnDocNo: docNo,
+    siteCode: storeNo,
+    sent: stktrns,
+    response,
+  });
   return { inserted: true, records: stktrns };
 };
 
@@ -474,7 +515,7 @@ async function applyDestinationBatchTransfer(
         batchNo: "",
       });
     } else {
-      await apiService.post("ItemBatches/updateqty", {
+      await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
         itemcode: trimmedItemCode,
         sitecode: destSite,
         uom: stktrnItem.itemUom,
@@ -525,7 +566,7 @@ async function applyDestinationBatchTransfer(
     }
     await apiService.post("ItemBatches", payload);
   } else {
-    await apiService.post("ItemBatches/updateqty", {
+    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
       itemcode: trimmedItemCode,
       sitecode: destSite,
       uom: stktrnItem.itemUom,
@@ -549,7 +590,7 @@ async function applySourceBatchTransfer(
     !stktrnItem.itemBatch || String(stktrnItem.itemBatch).trim() === "";
 
   if (isNoBatch) {
-    await apiService.post("ItemBatches/updateqty", {
+    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
       itemcode: trimmedItemCode,
       sitecode: hqSite,
       uom: stktrnItem.itemUom,
@@ -559,7 +600,7 @@ async function applySourceBatchTransfer(
     return;
   }
 
-  await apiService.post("ItemBatches/updateqty", {
+  await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
     itemcode: trimmedItemCode,
     sitecode: hqSite,
     uom: stktrnItem.itemUom,
@@ -630,14 +671,15 @@ async function applySourceFefoFromResolvedBatches(
   trimmedItemCode,
   fefoBatches,
   hqSite,
-  docUom
+  docUom,
+  trnDocno
 ) {
   for (const fb of fefoBatches) {
     const take = Number(fb.quantity) || 0;
     if (take <= 0) continue;
     const batchNo = String(fb.batchNo ?? "").trim();
     if (!batchNo) {
-      await apiService.post("ItemBatches/updateqty", {
+      await postLoggedBatchQty(trnDocno, trimmedItemCode, hqSite, {
         itemcode: trimmedItemCode,
         sitecode: hqSite,
         uom: docUom,
@@ -646,7 +688,7 @@ async function applySourceFefoFromResolvedBatches(
       });
       continue;
     }
-    await apiService.post("ItemBatches/updateqty", {
+    await postLoggedBatchQty(trnDocno, trimmedItemCode, hqSite, {
       itemcode: trimmedItemCode,
       sitecode: hqSite,
       uom: docUom,
@@ -690,7 +732,7 @@ async function applySourceFefoTransfer(
   for (const batch of specificBatches) {
     if (remaining <= 0) break;
     const take = Math.min(remaining, Number(batch.qty));
-    await apiService.post("ItemBatches/updateqty", {
+    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
       itemcode: trimmedItemCode,
       sitecode: hqSite,
       uom: stktrnItem.itemUom,
@@ -702,7 +744,7 @@ async function applySourceFefoTransfer(
   }
 
   if (remaining > 0) {
-    await apiService.post("ItemBatches/updateqty", {
+    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
       itemcode: trimmedItemCode,
       sitecode: hqSite,
       uom: stktrnItem.itemUom,
@@ -809,7 +851,8 @@ async function applyItemBatchesForCartItem(cartItem, stktrnsDest, stktrnsSrc, hq
         trimmedItemCode,
         cartItem.fefoBatches,
         hqSite,
-        cartItem.docUom
+        cartItem.docUom,
+        srcStktrn.trnDocno
       );
     }
     if (destStktrn) {

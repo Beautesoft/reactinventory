@@ -497,8 +497,6 @@ export const getAppConfig = () => {
   // Get user details from localStorage
   const userDetails = JSON.parse(localStorage.getItem("userDetails") || "{}");
   
-  // Batch and expiry are one switch. A login with batch on always
-  // carries expiry, even when the user record leaves expiryDate off.
   const batchOn = userDetails.batchNo === "True" ? "Yes" : "No";
 
   // Create config with user-specific overrides for settings only
@@ -506,7 +504,7 @@ export const getAppConfig = () => {
     ...baseConfig, // Keep all existing config (API URLs, etc.)
     // Override only the user-specific settings
     BATCH_NO: batchOn,
-    EXPIRY_DATE: batchOn, 
+    EXPIRY_DATE: "Yes", 
     AUTO_POST: userDetails.autoPost === "True" ? "Yes" : "No",
     DEFAULT_EXPIRY_DAYS: parseInt(userDetails.defaultExpiryDays, 10) || 365,
     ManualBatchSelection: userDetails.manualBatchSelection === "True",

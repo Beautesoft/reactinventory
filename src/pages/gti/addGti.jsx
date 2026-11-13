@@ -45,6 +45,8 @@ import {
 import { toast, Toaster } from "sonner";
 import moment from "moment";
 import apiService from "@/services/apiService";
+import { logStktrnPost, writeInventoryLog } from "@/services/inventoryLog";
+import { applyNoBatchQtyChange, noBatchRowFilter } from "@/services/noBatchStock";
 import { claimControlNumber } from "@/utils/controlNo";
 import {
   getPrLinkedGtiDispatchInfo,
@@ -2628,7 +2630,7 @@ function AddGti({ docData }) {
           logMsg: `Post Started on ${new Date().toISOString()}`,
           createdDate: new Date().toISOString().split("T")[0],
         };
-        // await apiService.post("Inventorylogs", inventoryLog);
+        await writeInventoryLog(inventoryLog);
 
         const prDispatchInfo = await getPrLinkedGtiDispatchInfo(hdr);
         const skipHqPost =
@@ -2705,7 +2707,7 @@ function AddGti({ docData }) {
               createdDate: new Date().toISOString().split("T")[0],
             };
             // Optionally log the error
-            // await apiService.post("Inventorylogs", errorLog);
+            await writeInventoryLog(errorLog);
           }
         }
 
@@ -2738,7 +2740,7 @@ function AddGti({ docData }) {
                 logMsg: `Itemonqties Api Error for ${d.itemcode}`,
                 createdDate: new Date().toISOString().split("T")[0],
               };
-              // await apiService.post("Inventorylogs", errorLog);
+              await writeInventoryLog(errorLog);
             }
           }
 
@@ -2754,7 +2756,19 @@ function AddGti({ docData }) {
 
           if (stkResp.length === 0) {
             // 8) Create and insert new Stktrns
-            const stktrnsResponse = await apiService.post("Stktrns", stktrns);
+            let stktrnsResponse;
+            try {
+              stktrnsResponse = await apiService.post("Stktrns", stktrns);
+            } catch (err) {
+              await logStktrnPost({
+                trnDocNo: docNo,
+                loginUser: userDetails.username,
+                siteCode: userDetails.siteCode,
+                sent: stktrns,
+                error: err,
+              });
+              throw err;
+            }
             
             // Update stktrns records with response IDs
             if (stktrnsResponse && Array.isArray(stktrnsResponse)) {
@@ -2770,18 +2784,13 @@ function AddGti({ docData }) {
             await createStktrnbatchesRecords(stktrns, groupedDetails, "destination");
 
             // 9) Per-item log
-            for (const d of stktrns) {
-              // Log stktrns insert
-              const insertLog = {
-                trnDocNo: docNo,
-                itemCode: d.itemcode,
-                loginUser: userDetails.username,
-                siteCode: userDetails.siteCode,
-                logMsg: `${d.itemcode} Inserted on stktrn Table`,
-                createdDate: new Date().toISOString().split("T")[0],
-              };
-              // await apiService.post("Inventorylogs", insertLog);
-            }
+            await logStktrnPost({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              sent: stktrns,
+              response: stktrnsResponse,
+            });
 
             // 10) Update ItemBatches quantity - use processedDetails (original line items) for correct batch updates
             for (const cartItem of processedDetails) {
@@ -2864,52 +2873,22 @@ function AddGti({ docData }) {
                 );
                 
                 if (stktrn) {
-                  const noBatchFilter = {
-                    where: {
-                      and: [
-                        { itemCode: trimmedItemCode },
-                        { uom: cartItem.docUom },
-                        { siteCode: stktrn.storeNo },
-                        { or: [{ batchNo: "" }, { batchNo: null }] },
-                      ],
-                    },
-                  };
-
-                  const noBatchUrl = `ItemBatches?filter=${encodeURIComponent(
-                    JSON.stringify(noBatchFilter)
-                  )}`;
-                  let existingNoBatch = await apiService
-                    .get(noBatchUrl)
-                    .then((resp) => resp[0])
-                    .catch((error) => {
-                      console.error("Error fetching destination 'No Batch':", error);
-                      return null;
-                    });
-
-                  if (!existingNoBatch) {
-                    const batchCreate = {
-                      itemCode: trimmedItemCode,
+                  await applyNoBatchQtyChange({
+                    itemCode: trimmedItemCode,
+                    siteCode: stktrn.storeNo,
+                    uom: cartItem.docUom,
+                    qtyDelta: Number(cartItem.docQty),
+                    expDate:
+                      getConfigValue("EXPIRY_DATE") === "Yes"
+                        ? cartItem.docExpdate
+                        : null,
+                    audit: {
+                      trnDocNo: docNo,
+                      itemCode: stktrn.itemcode,
+                      loginUser: userDetails.username,
                       siteCode: stktrn.storeNo,
-                      uom: cartItem.docUom,
-                      qty: Number(cartItem.docQty),
-                      batchCost: 0,
-                      batchNo: "",
-                    };
-
-                    await apiService.post(`ItemBatches`, batchCreate).catch(async (err) => {
-                      console.error(`Error creating 'No Batch' for ${trimmedItemCode}:`, err);
-                    });
-                  } else {
-                    const batchUpdate = {
-                      itemcode: trimmedItemCode,
-                      sitecode: stktrn.storeNo,
-                      uom: cartItem.docUom,
-                      qty: Number(cartItem.docQty),
-                      batchcost: 0,
-                    };
-
-                    await apiService
-                      .post(`ItemBatches/updateqty`, batchUpdate)
+                    },
+                  })
                       .catch(async (err) => {
                         const errorLog = {
                           trnDocNo: docNo,
@@ -2919,21 +2898,20 @@ function AddGti({ docData }) {
                           logMsg: `ItemBatches/updateqty ${err.message}`,
                           createdDate: new Date().toISOString().split("T")[0],
                         };
+                        await writeInventoryLog(errorLog);
                       });
-                  }
                 }
               }
             }
             
-            // Existing stktrns → log
-            // const existsLog = {
-            //   trnDocNo: docNo,
-            //   loginUser: userDetails.username,
-            //   siteCode: userDetails.siteCode,
-            //   logMsg: "stktrn already exists",
-            //   createdDate: new Date().toISOString().split("T")[0],
-            // };
-            // await apiService.post("Inventorylogs", existsLog);
+          } else {
+            await writeInventoryLog({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              logMsg: "stktrn already exists",
+              createdDate: new Date().toISOString().split("T")[0],
+            });
           }
 
           if (!skipHqPost) {
@@ -2964,7 +2942,7 @@ function AddGti({ docData }) {
               logMsg: `Itemonqties Api Error for ${d.itemcode}`,
               createdDate: new Date().toISOString().split("T")[0],
             };
-            // await apiService.post("Inventorylogs", errorLog);
+            await writeInventoryLog(errorLog);
           }
         }
 
@@ -2980,7 +2958,19 @@ function AddGti({ docData }) {
 
           if (stkResp1.length === 0) {
             // 8) Create and insert new Stktrns
-            const stktrns1Response = await apiService.post("Stktrns", stktrns1);
+            let stktrns1Response;
+            try {
+              stktrns1Response = await apiService.post("Stktrns", stktrns1);
+            } catch (err) {
+              await logStktrnPost({
+                trnDocNo: docNo,
+                loginUser: userDetails.username,
+                siteCode: stktrns1[0]?.storeNo,
+                sent: stktrns1,
+                error: err,
+              });
+              throw err;
+            }
             
             // Update stktrns1 records with response IDs
             if (stktrns1Response && Array.isArray(stktrns1Response)) {
@@ -2996,18 +2986,13 @@ function AddGti({ docData }) {
             await createStktrnbatchesRecords(stktrns1, groupedDetails, "source");
 
             // 9) Per-item log
-            for (const d of stktrns1) {
-              // Log stktrns insert
-              const insertLog = {
-                trnDocNo: docNo,
-                itemCode: d.itemcode,
-                loginUser: userDetails.username,
-                siteCode: userDetails.siteCode,
-                logMsg: `${d.itemcode} Inserted on stktrn Table`,
-                createdDate: new Date().toISOString().split("T")[0],
-              };
-              // await apiService.post("Inventorylogs", insertLog);
-            }
+            await logStktrnPost({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: stktrns1[0]?.storeNo,
+              sent: stktrns1,
+              response: stktrns1Response,
+            });
 
             // 10) Update ItemBatches quantity - handle source store operations only
             // Use processedDetails (original line items) for correct batch updates
@@ -3094,16 +3079,18 @@ function AddGti({ docData }) {
                   // with no `batchno` key. Copying the row's batchNo (NULL on "No Batch" rows)
                   // into the payload makes ItemBatches/updateqty reject the request with
                   // "400 Value is not a string".
-                  const batchUpdate = {
-                    itemcode: trimmedItemCode,
-                    sitecode: stockHdrs.fstoreNo,
+                  await applyNoBatchQtyChange({
+                    itemCode: trimmedItemCode,
+                    siteCode: stockHdrs.fstoreNo,
                     uom: cartItem.docUom,
-                    qty: -Number(cartItem.docQty),
-                    batchcost: 0,
-                  };
-
-                  await apiService
-                    .post(`ItemBatches/updateqty`, batchUpdate)
+                    qtyDelta: -Number(cartItem.docQty),
+                    audit: {
+                      trnDocNo: docNo,
+                      itemCode: trimmedItemCode,
+                      loginUser: userDetails.username,
+                      siteCode: stockHdrs.fstoreNo,
+                    },
+                  })
                     .catch(async (err) => {
                       console.error(
                         `ItemBatches/updateqty source store ${trimmedItemCode}: ${err.message}`
@@ -3124,7 +3111,7 @@ function AddGti({ docData }) {
               logMsg: "stktrn already exists",
               createdDate: new Date().toISOString().split("T")[0],
             };
-            // await apiService.post("Inventorylogs", existsLog);
+            await writeInventoryLog(existsLog);
           }
           }
         }
@@ -4617,7 +4604,26 @@ function AddGti({ docData }) {
                 docExpdate: item.docExpdate
               };
 
-              await apiService.post("Stktrns", newStktrns);
+              let insertedStktrn;
+              try {
+                insertedStktrn = await apiService.post("Stktrns", newStktrns);
+              } catch (err) {
+                await logStktrnPost({
+                  trnDocNo: docNo,
+                  loginUser: userDetails.username,
+                  siteCode: newStktrns.storeNo,
+                  sent: newStktrns,
+                  error: err,
+                });
+                throw err;
+              }
+              await logStktrnPost({
+                trnDocNo: docNo,
+                loginUser: userDetails.username,
+                siteCode: newStktrns.storeNo,
+                sent: newStktrns,
+                response: insertedStktrn,
+              });
               console.log(`Inserted new Stktrns for item: ${item.itemcode} with corrected balances`);
             }
 
@@ -4698,15 +4704,11 @@ function AddGti({ docData }) {
               // WITHOUT BATCH NUMBERS: Update single batch record
               console.log(`Processing ItemBatch update with BATCH_NO=No for ${item.itemcode}`);
               
-              const singleBatchFilter = {
-                where: {
-                  and: [
-                    { itemCode: trimmedItemCode },
-                    { siteCode: stockHdrs.tstoreNo }, // Destination store
-                    { uom: item.docUom }
-                  ]
-                }
-              };
+              const singleBatchFilter = noBatchRowFilter(
+                trimmedItemCode,
+                stockHdrs.tstoreNo,
+                item.docUom
+              );
               
               try {
                 const existingBatch = await apiService.get(

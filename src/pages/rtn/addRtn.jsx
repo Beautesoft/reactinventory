@@ -45,6 +45,8 @@ import {
 import { toast, Toaster } from "sonner";
 import moment from "moment";
 import apiService from "@/services/apiService";
+import { batchExchangeMessage, logStktrnPost, writeInventoryLog } from "@/services/inventoryLog";
+import { applyNoBatchQtyChange, noBatchRowFilter } from "@/services/noBatchStock";
 import { persistFefoMemosOnDocumentLines } from "@/services/gtiBatchTransferEngine";
 import { claimControlNumber } from "@/utils/controlNo";
 import ReverseDocumentButton from "@/components/ReverseDocumentButton";
@@ -2421,7 +2423,7 @@ function AddRtn({ docData }) {
           logMsg: `Post Started on ${new Date().toISOString()}`,
           createdDate: new Date().toISOString().split("T")[0],
         };
-        // await apiService.post("Inventorylogs", inventoryLog);
+        await writeInventoryLog(inventoryLog);
 
         let batchId;
         
@@ -2474,7 +2476,7 @@ function AddRtn({ docData }) {
               logMsg: `Itemonqties API failed for ${d.itemcode}: ${error.message}`,
               createdDate: new Date().toISOString().split("T")[0],
             };
-            // await apiService.post("Inventorylogs", errorLog);
+            await writeInventoryLog(errorLog);
             continue;
           }
 
@@ -2496,7 +2498,7 @@ function AddRtn({ docData }) {
               logMsg: `No data found in Itemonqties for ${d.itemcode}`,
               createdDate: new Date().toISOString().split("T")[0],
             };
-            // await apiService.post("Inventorylogs", errorLog);
+            await writeInventoryLog(errorLog);
           }
         }
         // 7) Check existing stktrns
@@ -2514,7 +2516,19 @@ function AddRtn({ docData }) {
 
           // const data=
 
-          const stktrnsResponse = await apiService.post("Stktrns", stktrns);
+          let stktrnsResponse;
+          try {
+            stktrnsResponse = await apiService.post("Stktrns", stktrns);
+          } catch (err) {
+            await logStktrnPost({
+              trnDocNo: docNo,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              sent: stktrns,
+              error: err,
+            });
+            throw err;
+          }
           
           // Update stktrns records with response IDs
           if (stktrnsResponse && Array.isArray(stktrnsResponse)) {
@@ -2530,23 +2544,13 @@ function AddRtn({ docData }) {
           await createStktrnbatchesRecords(stktrns, groupedDetails, "return");
 
           // 9) Per-item log and (optional) BatchSNO GET
-          for (const d of stktrns) {
-            // Log stktrns insert
-            const insertLog = {
-              trnDocNo: docNo,
-              itemCode: d.itemcode,
-              loginUser: userDetails.username,
-              siteCode: userDetails.siteCode,
-              logMsg: `${d.itemcode} Inserted on stktrn Table`,
-              createdDate: new Date().toISOString().split("T")[0],
-            };
-            // Optionally call Sequoia batchSNO
-            // if (process.env.REACT_APP_BATCH_SNO === "Yes") {
-            //   const url = `${process.env.REACT_APP_SEQUOIA_URI}api/postItemBatchSno?docNo=${docNo}&itemCode=${d.itemcode}&uom=${d.itemUom}&itemsiteCode=${userDetails.siteCode}&Qty=${d.trnQty}&ExpDate=${d.docExpdate}`;
-            //   await fetch(url); // Fire-and-forget
-            // }
-            // await apiService.post("Inventorylogs", insertLog);
-          }
+          await logStktrnPost({
+            trnDocNo: docNo,
+            loginUser: userDetails.username,
+            siteCode: userDetails.siteCode,
+            sent: stktrns,
+            response: stktrnsResponse,
+          });
 
           // 10) Update ItemBatches quantity - use processedDetails (original line items) for correct batch updates
           for (const cartItem of processedDetails) {
@@ -2602,6 +2606,7 @@ function AddRtn({ docData }) {
                   logMsg: `api/postItemBatchSno error: ${err.message}`,
                   createdDate: new Date().toISOString().split("T")[0],
                 };
+                await writeInventoryLog(errorLog);
               }
             }
 
@@ -2625,15 +2630,23 @@ function AddRtn({ docData }) {
 
                     await apiService
                       .post("ItemBatches/updateqty", batchUpdate)
-                      .catch(async (err) => {
-                        const errorLog = {
+                      .then(async (updated) => {
+                        await writeInventoryLog({
                           trnDocNo: docNo,
                           itemCode: stktrn.itemcode,
                           loginUser: userDetails.username,
                           siteCode: userDetails.siteCode,
-                          logMsg: `ItemBatches/updateqty specific batch error: ${err.message}`,
-                          createdDate: new Date().toISOString().split("T")[0],
-                        };
+                          logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                        });
+                      })
+                      .catch(async (err) => {
+                        await writeInventoryLog({
+                          trnDocNo: docNo,
+                          itemCode: stktrn.itemcode,
+                          loginUser: userDetails.username,
+                          siteCode: userDetails.siteCode,
+                          logMsg: batchExchangeMessage(batchUpdate, null, err),
+                        });
                       });
                   }
                 }
@@ -2651,15 +2664,23 @@ function AddRtn({ docData }) {
 
                   await apiService
                     .post("ItemBatches/updateqty", batchUpdate)
-                    .catch(async (err) => {
-                      const errorLog = {
+                    .then(async (updated) => {
+                      await writeInventoryLog({
                         trnDocNo: docNo,
                         itemCode: stktrn.itemcode,
                         loginUser: userDetails.username,
                         siteCode: userDetails.siteCode,
-                        logMsg: `ItemBatches/updateqty no batch error: ${err.message}`,
-                        createdDate: new Date().toISOString().split("T")[0],
-                      };
+                        logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                      });
+                    })
+                    .catch(async (err) => {
+                      await writeInventoryLog({
+                        trnDocNo: docNo,
+                        itemCode: stktrn.itemcode,
+                        loginUser: userDetails.username,
+                        siteCode: userDetails.siteCode,
+                        logMsg: batchExchangeMessage(batchUpdate, null, err),
+                      });
                     });
                 }
               } else if (cartItem.fefoBatches?.length) {
@@ -2678,29 +2699,39 @@ function AddRtn({ docData }) {
 
                   await apiService
                     .post("ItemBatches/updateqty", batchUpdate)
-                    .catch(async (err) => {
-                      const errorLog = {
+                    .then(async (updated) => {
+                      await writeInventoryLog({
                         trnDocNo: docNo,
                         itemCode: stktrn.itemcode,
                         loginUser: userDetails.username,
                         siteCode: userDetails.siteCode,
-                        logMsg: `ItemBatches/updateqty FEFO error: ${err.message}`,
-                        createdDate: new Date().toISOString().split("T")[0],
-                      };
+                        logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                      });
+                    })
+                    .catch(async (err) => {
+                      await writeInventoryLog({
+                        trnDocNo: docNo,
+                        itemCode: stktrn.itemcode,
+                        loginUser: userDetails.username,
+                        siteCode: userDetails.siteCode,
+                        logMsg: batchExchangeMessage(batchUpdate, null, err),
+                      });
                     });
                 }
               }
             } else {
-              batchUpdate = {
-                itemcode: trimmedItemCode,
-                sitecode: userDetails.siteCode,
+              await applyNoBatchQtyChange({
+                itemCode: trimmedItemCode,
+                siteCode: userDetails.siteCode,
                 uom: cartItem.docUom,
-                qty: -Number(cartItem.docQty), // Negative for return (reduction)
-                batchcost: 0,
-              };
-
-              await apiService
-                .post("ItemBatches/updateqty", batchUpdate)
+                qtyDelta: -Number(cartItem.docQty),
+                audit: {
+                  trnDocNo: docNo,
+                  itemCode: stktrn.itemcode,
+                  loginUser: userDetails.username,
+                  siteCode: userDetails.siteCode,
+                },
+              })
                 .catch(async (err) => {
                   const errorLog = {
                     trnDocNo: docNo,
@@ -2710,6 +2741,7 @@ function AddRtn({ docData }) {
                     logMsg: `ItemBatches/updateqty ${err.message}`,
                     createdDate: new Date().toISOString().split("T")[0],
                   };
+                  await writeInventoryLog(errorLog);
                 });
             }
           }
@@ -2722,7 +2754,7 @@ function AddRtn({ docData }) {
             logMsg: "stktrn already exists",
             createdDate: new Date().toISOString().split("T")[0],
           };
-          // await apiService.post("Inventorylogs", existsLog);
+          await writeInventoryLog(existsLog);
         }
 
         // 11) Final header status update to 7 - Only after all operations are complete
@@ -3185,7 +3217,26 @@ function AddRtn({ docData }) {
                 docExpdate: item.docExpdate
               };
 
-              await apiService.post("Stktrns", newStktrns);
+              let insertedStktrn;
+              try {
+                insertedStktrn = await apiService.post("Stktrns", newStktrns);
+              } catch (err) {
+                await logStktrnPost({
+                  trnDocNo: docNo,
+                  loginUser: userDetails.username,
+                  siteCode: userDetails.siteCode,
+                  sent: newStktrns,
+                  error: err,
+                });
+                throw err;
+              }
+              await logStktrnPost({
+                trnDocNo: docNo,
+                loginUser: userDetails.username,
+                siteCode: userDetails.siteCode,
+                sent: newStktrns,
+                response: insertedStktrn,
+              });
               console.log(`Inserted new Stktrns for item: ${item.itemcode} with corrected balances`);
             }
 
@@ -3270,15 +3321,11 @@ function AddRtn({ docData }) {
               // WITHOUT BATCH NUMBERS: Update single batch record
               console.log(`Processing ItemBatch update with BATCH_NO=No for ${item.itemcode}`);
               
-              const singleBatchFilter = {
-                where: {
-                  and: [
-                    { itemCode: trimmedItemCode },
-                    { siteCode: userDetails.siteCode },
-                    { uom: item.docUom }
-                  ]
-                }
-              };
+              const singleBatchFilter = noBatchRowFilter(
+                trimmedItemCode,
+                userDetails.siteCode,
+                item.docUom
+              );
               
               try {
                 const existingBatch = await apiService.get(

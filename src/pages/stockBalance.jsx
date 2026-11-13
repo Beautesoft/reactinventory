@@ -783,8 +783,7 @@ function StockBalance() {
                   ) : (
                     <>
                       Stock still on hand will use{" "}
-                      {renameConfirm.toExpiry || "no expiry"} from now on. Documents
-                      already posted keep the previous expiry.
+                      {renameConfirm.toExpiry || "no expiry"} from now on.
                     </>
                   )}
                 </p>

@@ -47,6 +47,8 @@ import {
 import { toast, Toaster } from "sonner";
 import moment from "moment";
 import apiService from "@/services/apiService";
+import { batchExchangeMessage, logStktrnPost, writeInventoryLog } from "@/services/inventoryLog";
+import { applyNoBatchQtyChange } from "@/services/noBatchStock";
 import { claimControlNumber } from "@/utils/controlNo";
 import ReverseDocumentButton from "@/components/ReverseDocumentButton";
 import apiService1 from "@/services/apiService1";
@@ -3170,6 +3172,13 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
         for (const { resp, d, error } of itemResults) {
           if (error) {
             console.error(`Itemonqties API failed for ${d.itemcode}:`, error);
+            await writeInventoryLog({
+              trnDocNo: d.trnDocno,
+              itemCode: d.itemcode,
+              loginUser: userDetails.username,
+              siteCode: userDetails.siteCode,
+              logMsg: `Itemonqties API failed for ${d.itemcode}: ${error.message}`,
+            });
             continue;
           }
 
@@ -3195,8 +3204,22 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
         let stktrnsResponse;
         try {
           stktrnsResponse = await apiService.post("Stktrns", stktrnsRecords);
+          await logStktrnPost({
+            trnDocNo: stktrnsRecords[0]?.trnDocno,
+            loginUser: userDetails.username,
+            siteCode: userDetails.siteCode,
+            sent: stktrnsRecords,
+            response: stktrnsResponse,
+          });
           console.log("Stktrns records created successfully (including 0 variance items for audit trail)");
         } catch (err) {
+          await logStktrnPost({
+            trnDocNo: stktrnsRecords[0]?.trnDocno,
+            loginUser: userDetails.username,
+            siteCode: userDetails.siteCode,
+            sent: stktrnsRecords,
+            error: err,
+          });
           console.error("Error creating Stktrns records:", err);
           throw err;
         }
@@ -3345,12 +3368,26 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
                   
                   await apiService
                     .post("ItemBatches/updateqty", batchUpdate)
-                    .then(() => {
+                    .then(async (updated) => {
+                      await writeInventoryLog({
+                        trnDocNo: stktrnRecord.trnDocno,
+                        itemCode: stktrnRecord.itemcode,
+                        loginUser: userDetails.username,
+                        siteCode: userDetails.siteCode,
+                        logMsg: batchExchangeMessage(batchUpdate, updated, null),
+                      });
                       console.log(
                         `✅ Updated ItemBatches for item ${group.trimmedItemCode}, batch ${batch.batchNo || "No Batch"} with variance ${batch.variance}`
                       );
                     })
-                    .catch((err) => {
+                    .catch(async (err) => {
+                      await writeInventoryLog({
+                        trnDocNo: stktrnRecord.trnDocno,
+                        itemCode: stktrnRecord.itemcode,
+                        loginUser: userDetails.username,
+                        siteCode: userDetails.siteCode,
+                        logMsg: batchExchangeMessage(batchUpdate, null, err),
+                      });
                       console.error(
                         `❌ Failed to update ItemBatches for item ${group.trimmedItemCode}, batch ${batch.batchNo || "No Batch"}:`,
                         err
@@ -3412,16 +3449,23 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
             
             if (group && group.hasAnyVariance) {
               // Only update ItemBatches if there's variance
-              const batchUpdate = {
-                itemcode: group.trimmedItemCode,
-                sitecode: userDetails.siteCode,
-                uom: group.itemUom,
-                qty: Number(stktrnRecord.trnQty),
-                batchcost: 0,
-              };
-
               try {
-                await apiService.post("ItemBatches/updateqty", batchUpdate);
+                await applyNoBatchQtyChange({
+                  itemCode: group.trimmedItemCode,
+                  siteCode: userDetails.siteCode,
+                  uom: group.itemUom,
+                  qtyDelta: Number(stktrnRecord.trnQty),
+                  expDate:
+                    getConfigValue("EXPIRY_DATE") === "Yes"
+                      ? stktrnRecord.docExpdate
+                      : null,
+                  audit: {
+                    trnDocNo: stktrnRecord.trnDocno,
+                    itemCode: stktrnRecord.itemcode,
+                    loginUser: userDetails.username,
+                    siteCode: userDetails.siteCode,
+                  },
+                });
                 console.log(`Updated ItemBatches (no batch) for item ${group.trimmedItemCode}`);
               } catch (err) {
                 console.error(`Failed to update ItemBatches for item ${group.trimmedItemCode}:`, err);
@@ -3433,6 +3477,12 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
         }
       } else {
         console.log("Stktrns already exist for this document - skipping to avoid duplicates");
+        await writeInventoryLog({
+          trnDocNo: stockHdrs.docNo,
+          loginUser: userDetails.username,
+          siteCode: userDetails.siteCode,
+          logMsg: "stktrn already exists",
+        });
       }
 
       console.log("Stock quantities and batches updated successfully");

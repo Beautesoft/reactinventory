@@ -26,6 +26,7 @@ import html2canvas from "html2canvas-pro";
 import jsPDF from "jspdf";
 import { saveAs } from "file-saver";
 import { toast } from "sonner";
+import { pdfPageSlices } from "./pdfPageSlices";
 
 const SAMPLE_DATA = {
   docNo: "WGRNMCHQ110012",
@@ -316,6 +317,114 @@ const DOCUMENT_CONFIGS = {
     }
   }
 };
+
+const PRINT_DETAIL_MOV_CODE = {
+  grn: "GRN",
+  gto: "TFRT",
+  gti: "TFRF",
+  rtn: "VGRN",
+  adj: "ADJ",
+  sum: "SUM",
+};
+
+function measurePrintLayout(root) {
+  const rootRect = root.getBoundingClientRect();
+  const bandOf = (el) => {
+    const rect = el.getBoundingClientRect();
+    if (rootRect.height > 0 && rect.height > 0) {
+      return { top: rect.top - rootRect.top, bottom: rect.bottom - rootRect.top };
+    }
+    return null;
+  };
+  const rowBottoms = [];
+  root.querySelectorAll(".print-preview-full-table tr").forEach((row) => {
+    const band = bandOf(row);
+    if (band && band.bottom > band.top) rowBottoms.push(band.bottom);
+  });
+  const headers = [];
+  root.querySelectorAll(".print-preview-full-table thead").forEach((thead) => {
+    const band = bandOf(thead);
+    if (band && band.bottom > band.top) headers.push(band);
+  });
+  return {
+    cssHeight: root.scrollHeight || rootRect.height,
+    rowBottoms,
+    headers,
+  };
+}
+
+function paintPdfPages(pdf, canvas, pages) {
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  pages.forEach((page, index) => {
+    const headerH = page.header ? Math.max(0, page.header.bottom - page.header.top) : 0;
+    const bodyH = Math.max(0, page.end - page.start);
+    const sliceH = Math.max(1, Math.round(headerH + bodyH));
+    const pageCanvas = document.createElement("canvas");
+    pageCanvas.width = canvas.width;
+    pageCanvas.height = sliceH;
+    const ctx = pageCanvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+    if (page.header && headerH > 0) {
+      ctx.drawImage(
+        canvas,
+        0,
+        Math.round(page.header.top),
+        canvas.width,
+        Math.round(headerH),
+        0,
+        0,
+        canvas.width,
+        Math.round(headerH)
+      );
+    }
+    if (bodyH > 0) {
+      ctx.drawImage(
+        canvas,
+        0,
+        Math.round(page.start),
+        canvas.width,
+        Math.round(bodyH),
+        0,
+        Math.round(headerH),
+        canvas.width,
+        Math.round(bodyH)
+      );
+    }
+    const drawH = (sliceH * pageWidth) / canvas.width;
+    if (index > 0) pdf.addPage();
+    pdf.addImage(
+      pageCanvas.toDataURL("image/jpeg", 0.92),
+      "JPEG",
+      0,
+      0,
+      pageWidth,
+      Math.min(drawH, pageHeight)
+    );
+  });
+}
+
+function printDetailMovCode(documentType) {
+  const key = String(documentType || "").toLowerCase();
+  return PRINT_DETAIL_MOV_CODE[key] || key.toUpperCase();
+}
+
+/** Batch names for one print row. ordMemo2 holds every batch; docBatchNo is the single-batch fallback. */
+function printBatchLabel(line) {
+  const names = String(line?.ordMemo2 || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const splitAt = part.lastIndexOf(":");
+      const batchNo = (splitAt >= 0 ? part.slice(0, splitAt) : part).trim();
+      if (!batchNo || batchNo.toUpperCase() === "NOBATCH") return "No Batch";
+      return batchNo;
+    });
+  if (names.length) return names.join(", ");
+  return String(line?.docBatchNo || "").trim();
+}
 
 function PrintPreview({ 
   documentType = 'grn',
@@ -644,10 +753,37 @@ function PrintPreview({
         }
         response = expandStockTakePrintRows(lines, priceRows, batchRows);
       } else {
-        // For other documents, use Stkprintlists
-        response = await apiService.get(
+        // Stkprintlists has no batch. Copy docBatchNo from the matching detail line.
+        const lines = await apiService.get(
           `Stkprintlists${buildFilterQuery(filter)}`
         );
+        const printLines = Array.isArray(lines) ? lines : [];
+        const lineKey = (value) => {
+          const n = Number(value);
+          return Number.isFinite(n) ? n : value;
+        };
+        let batchByLine = new Map();
+        try {
+          const details = await apiService.get(
+            `StkMovdocDtls${buildFilterQuery({
+              where: {
+                docNo: filter?.where?.docNo,
+                movCode: printDetailMovCode(documentType),
+              },
+            })}`
+          );
+          batchByLine = new Map(
+            (Array.isArray(details) ? details : [])
+              .filter((line) => line?.docLineno != null)
+              .map((line) => [lineKey(line.docLineno), printBatchLabel(line)])
+          );
+        } catch (batchErr) {
+          console.error("Failed to load batch numbers for print:", batchErr);
+        }
+        response = printLines.map((row) => ({
+          ...row,
+          batchselect: batchByLine.get(lineKey(row.docLineno)) || "",
+        }));
       }
 
       setItems(response);
@@ -1169,6 +1305,7 @@ function PrintPreview({
           document.documentElement.classList.add("pdf-export-full");
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const printArea = document.querySelector("#printable-content");
+          let layout = { cssHeight: 0, rowBottoms: [], headers: [] };
 
           const canvas = await html2canvas(printArea, {
             scale: 2,
@@ -1182,15 +1319,14 @@ function PrintPreview({
               const clonedElement =
                 clonedDoc.querySelector("#printable-content");
               if (clonedElement) {
-                // Apply any necessary style corrections to the clone
                 clonedElement.style.width = "210mm";
                 clonedElement.style.margin = "0";
                 clonedElement.style.padding = "10mm";
+                void clonedElement.offsetHeight;
+                layout = measurePrintLayout(clonedElement);
               }
             },
           });
-
-          const imgData = canvas.toDataURL("image/png", 1.0);
 
           const pdf = new jsPDF({
             orientation: "portrait",
@@ -1198,11 +1334,23 @@ function PrintPreview({
             format: "a4",
           });
 
-          const imgProps = pdf.getImageProperties(imgData);
-          const pdfWidth = pdf.internal.pageSize.getWidth();
-          const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
-
-          pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight);
+          const pageWidth = pdf.internal.pageSize.getWidth();
+          const pageHeight = pdf.internal.pageSize.getHeight();
+          const scaleY = layout.cssHeight > 0 ? canvas.height / layout.cssHeight : 1;
+          const pages = pdfPageSlices(
+            canvas.height,
+            (canvas.width * pageHeight) / pageWidth,
+            layout.rowBottoms.map((y) => y * scaleY),
+            layout.headers.map((band) => ({
+              top: band.top * scaleY,
+              bottom: band.bottom * scaleY,
+            }))
+          );
+          paintPdfPages(
+            pdf,
+            canvas,
+            pages.length ? pages : [{ start: 0, end: canvas.height, header: null }]
+          );
           pdf.save(`${fileName}.pdf`);
 
           toast.success("PDF generated successfully");

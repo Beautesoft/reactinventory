@@ -1,5 +1,7 @@
 import moment from "moment-timezone";
 import apiService from "./apiService";
+import { logStktrnPost, writeInventoryLog } from "./inventoryLog";
+import { applyNoBatchQtyChange } from "./noBatchStock";
 import { getConfigValue } from "@/utils/utils";
 import { executeBatchPrTransferPost } from "./gtiBatchTransferEngine";
 import {
@@ -97,50 +99,36 @@ const postStktrnsIfNotExists = async (stktrns, docNo, storeNo) => {
     `Stktrns?filter=${encodeURIComponent(JSON.stringify(chkFilter))}`
   );
   if (stkResp.length > 0) {
+    await writeInventoryLog({
+      trnDocNo: docNo,
+      siteCode: storeNo,
+      logMsg: "stktrn already exists",
+    });
     return false;
   }
-  await apiService.post("Stktrns", stktrns);
+  let response;
+  try {
+    response = await apiService.post("Stktrns", stktrns);
+  } catch (err) {
+    await logStktrnPost({ trnDocNo: docNo, siteCode: storeNo, sent: stktrns, error: err });
+    throw err;
+  }
+  await logStktrnPost({ trnDocNo: docNo, siteCode: storeNo, sent: stktrns, response });
   return true;
 };
 
-const postNoBatchQtyChange = async (item, siteCode, qtyDelta) => {
-  const trimmedItemCode = trimItemCode(item.itemcode);
-
-  if (qtyDelta > 0) {
-    const noBatchFilter = {
-      where: {
-        and: [
-          { itemCode: trimmedItemCode },
-          { uom: item.docUom },
-          { siteCode },
-          { or: [{ batchNo: "" }, { batchNo: null }] },
-        ],
-      },
-    };
-    const existingNoBatch = await apiService
-      .get(`ItemBatches?filter=${encodeURIComponent(JSON.stringify(noBatchFilter))}`)
-      .then((resp) => resp[0])
-      .catch(() => null);
-
-    if (!existingNoBatch) {
-      await apiService.post("ItemBatches", {
-        itemCode: trimmedItemCode,
-        siteCode,
-        uom: item.docUom,
-        qty: qtyDelta,
-        batchCost: 0,
-        batchNo: "",
-      });
-      return;
-    }
-  }
-
-  await apiService.post("ItemBatches/updateqty", {
-    itemcode: trimmedItemCode,
-    sitecode: siteCode,
+const postNoBatchQtyChange = async (item, siteCode, qtyDelta, docNo) => {
+  await applyNoBatchQtyChange({
+    itemCode: trimItemCode(item.itemcode),
+    siteCode,
     uom: item.docUom,
-    qty: qtyDelta,
-    batchcost: 0,
+    qtyDelta,
+    expDate: item.docExpdate,
+    audit: {
+      trnDocNo: docNo,
+      itemCode: item.itemcode,
+      siteCode,
+    },
   });
 };
 
@@ -274,7 +262,7 @@ export async function executePrTransferPost({ docNo, header, details, mode }) {
     const inserted = await postStktrnsIfNotExists(hqStktrns, docNo, hqSite);
     if (inserted) {
       for (const item of groupedDetails) {
-        await postNoBatchQtyChange(item, hqSite, -Number(item.docQty));
+        await postNoBatchQtyChange(item, hqSite, -Number(item.docQty), docNo);
       }
     }
   }
@@ -287,7 +275,7 @@ export async function executePrTransferPost({ docNo, header, details, mode }) {
     const inserted = await postStktrnsIfNotExists(destStktrns, docNo, destSite);
     if (inserted) {
       for (const item of groupedDetails) {
-        await postNoBatchQtyChange(item, destSite, Number(item.docQty));
+        await postNoBatchQtyChange(item, destSite, Number(item.docQty), docNo);
       }
     }
   }

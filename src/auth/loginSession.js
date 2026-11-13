@@ -292,7 +292,7 @@ export function buildSessionUserDetails(
     isSettingViewPrice: payload.isSettingViewPrice,
     isSettingPostedChangePrice: payload.isSettingPostedChangePrice,
     batchNo: payload.batchNo,
-    expiryDate: payload.batchNo === "True" ? "True" : payload.expiryDate,
+    expiryDate: "True",
     manualBatchSelection: payload.manualBatchSelection,
     batchSNo: payload.batchSNo,
     defaultExpiryDays: payload.defaultExpiryDays,
