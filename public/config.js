@@ -33,11 +33,11 @@ window.APP_CONFIG = {
     // API_BASE_URL: "https://zenthtrain.beautecloud.com/lb/api",
     // API_BASE_URL: "https://spahaven.beautecloud.com/lb/api",
 
-    API_BASE_URL: "https://zenth.beautecloud.com/lb/api",
+    // API_BASE_URL: "https://zenth.beautecloud.com/lb/api",
 
     // API_BASE_URL: "https://dragonhealth.beautecloud.com/lb/api",
     // API_BASE_URL: "https://inyeon.beautecloud.com/lb/api",
-    // API_BASE_URL: "https://syy.beautecloud.com/lb/api",
+    API_BASE_URL: "https://syy.beautecloud.com/lb/api",
     // API_BASE_URL: "https://trainfrontend.beautecloud.com/lb/api",
     // API_BASE_URL: "https://tnctrain.beautecloud.com/lb/api",
 
@@ -52,7 +52,7 @@ window.APP_CONFIG = {
     // API_BE_BASE_URL: "https://mirage.beautecloud.com/be/api",
     // API_BE_BASE_URL: "https://dragonhealth.beautecloud.com/be/api",
     //  API_BE_BASE_URL: "https://inyeon.beautecloud.com/be/api",
-    //  API_BE_BASE_URL: "https://syy.beautecloud.com/be/api",
+     API_BE_BASE_URL: "https://syy.beautecloud.com/be/api",
     //  API_BE_BASE_URL: "https://trainfrontend.beautecloud.com/be",
     //  API_BE_BASE_URL: "https://tnctrain.beautecloud.com/be",
 
@@ -61,7 +61,7 @@ window.APP_CONFIG = {
     // API_BE_BASE_URL: "https://spahaven.beautecloud.com/be",
 
 
-    API_BE_BASE_URL: "https://zenth.beautecloud.com/be",
+    // API_BE_BASE_URL: "https://zenth.beautecloud.com/be",
 
 
 

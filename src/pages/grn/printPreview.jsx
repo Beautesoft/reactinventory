@@ -652,7 +652,7 @@ function PrintPreview({
         };
         try {
           const headerResponse = await apiService.get(
-            `reqheaders${buildFilterQuery(headerFilter)}`
+            `reqs${buildFilterQuery(headerFilter)}`
           );
           if (headerResponse && headerResponse.length > 0) {
             setPrStatus(headerResponse[0].reqStatus);
