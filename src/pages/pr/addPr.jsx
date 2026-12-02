@@ -71,8 +71,10 @@ import {
   formatOrdMemo4FromBatches,
   formatOrdMemo4Pair,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
+import { priceFieldError } from "@/utils/postedTransferPrice";
 import {
   enrichStockItemsWithDecimalFlag,
   validateQtyForItemOrToast,
@@ -687,11 +689,9 @@ const EditDialog = memo(
         errors.push(qtyValidationMessageForItem(editData));
       }
 
-      // Validate price if user has permission
       if (userDetails?.isSettingViewPrice === "True") {
-        if (!editData.reqdItemprice || editData.reqdItemprice <= 0) {
-          errors.push("Price must be greater than 0");
-        }
+        const priceError = priceFieldError(editData.reqdItemprice);
+        if (priceError) errors.push(priceError);
       }
 
 
@@ -772,7 +772,7 @@ const EditDialog = memo(
                   value={editData?.reqdQty || ""}
                   onChange={(e) => onEditCart(e, "reqdQty")}
                   min="0"
-                  disabled={(urlStatus == 7 && !isBatchEdit && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True") || (urlStatus == 7 && isBatchEdit && !approvalMode)}
+                  disabled={urlStatus == 7 && !approvalMode}
                 />
               </div>
               {userDetails?.isSettingViewPrice === "True" && (
@@ -781,7 +781,7 @@ const EditDialog = memo(
                 <Input
                     id="price"
                   type="number"
-                    value={editData?.reqdItemprice || ""}
+                    value={editData?.reqdItemprice ?? ""}
                     onChange={(e) => onEditCart(e, "reqdItemprice")}
                     min="0"
                     step="0.01"
@@ -797,7 +797,7 @@ const EditDialog = memo(
                   value={editData?.reqdFocqty || ""}
                   onChange={(e) => onEditCart(e, "reqdFocqty")}
                   min="0"
-                  disabled={urlStatus == 7 && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True"}
+                  disabled={urlStatus == 7 && !approvalMode}
                 />
               </div>
               <div className="space-y-2">
@@ -810,7 +810,7 @@ const EditDialog = memo(
                   min="0"
                   max="100"
                   step="0.01"
-                  disabled={urlStatus == 7 && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True"}
+                  disabled={urlStatus == 7 && !approvalMode}
                 />
               </div>
               {/* Batch Transfer Mode Display (Read-only) */}
@@ -849,7 +849,7 @@ const EditDialog = memo(
                           onEditCart({ target: { value: "" } }, "docBatchNo");
                         }
                       }}
-                      disabled={urlStatus == 7 && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True"}
+                      disabled={urlStatus == 7 && !approvalMode}
                     />
                     <Label htmlFor="useExistingBatch" className="text-sm">
                       Use existing batch
@@ -860,7 +860,7 @@ const EditDialog = memo(
                       <Select
                         value={selectedBatch?.value || ""}
                         onValueChange={handleExistingBatchChange}
-                        disabled={urlStatus == 7 && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True"}
+                        disabled={urlStatus == 7 && !approvalMode}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="Select existing batch" />
@@ -895,7 +895,7 @@ const EditDialog = memo(
                       placeholder="Enter new batch number"
                       className="w-full"
                       maxLength={20}
-                      disabled={urlStatus == 7 && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True"}
+                      disabled={urlStatus == 7 && !approvalMode}
                     />
                   )}
               </div>
@@ -1361,9 +1361,11 @@ function AddPR() {
           ...item,
           reqAppqty: resolveReqAppqtyForLoad(item, pr?.reqStatus),
         }));
-        const enrichedItems = (
-          await enrichStockItemsWithDecimalFlag(itemsWithApprovedQty)
-        ).map(roundStockLineMoney);
+        const enrichedItems = await attachDisplayLinkCodes(
+          (await enrichStockItemsWithDecimalFlag(itemsWithApprovedQty)).map(
+            roundStockLineMoney,
+          ),
+        );
         setCartData(enrichedItems);
         setCartItems(enrichedItems);
       }
@@ -2154,7 +2156,9 @@ function AddPR() {
       if (field === 'reqdQty' || field === 'reqdFocqty' || field === 'reqdDiscper' || field === 'reqdItemprice') {
         const qty = parseFloat(updated.reqdQty || 0);
         const focQty = parseFloat(updated.reqdFocqty || 0);
-        const price = parseFloat(updated.reqdItemprice || 0);
+        const rawPrice = updated.reqdItemprice;
+        const price =
+          rawPrice === "" || rawPrice == null ? 0 : parseFloat(rawPrice);
         const discPer = parseFloat(updated.reqdDiscper || 0);
         
         // Calculate total quantity (regular + FOC)
@@ -2170,8 +2174,11 @@ function AddPR() {
         
         // Format all amounts to 2 decimal places and store as numbers
         updated.reqdTtlqty = totalQty;
-        updated.reqdItemprice = roundMoney(price);
-        updated.reqdPrice = roundMoney(price);
+        updated.reqdItemprice =
+          rawPrice === "" || rawPrice == null || Number.isNaN(price)
+            ? rawPrice
+            : roundMoney(price);
+        updated.reqdPrice = updated.reqdItemprice;
         updated.reqdDiscamt = discAmt; // Already formatted to 2 decimal places
         updated.reqdAmt = finalAmt; // Already formatted to 2 decimal places
       }
@@ -3374,7 +3381,7 @@ function AddPR() {
               <Button
                 variant="outline"
                 onClick={handleBatchEditClick}
-                disabled={urlStatus == 7 && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True"}
+                disabled={urlStatus == 7 && !approvalMode}
               >
                 <Edit className="w-4 h-4 mr-2" />
                 Update Selected

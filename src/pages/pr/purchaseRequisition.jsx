@@ -18,6 +18,11 @@ import {
   buildFilterQuery,
   getConfigValue,
 } from "@/utils/utils";
+import {
+  mergeRememberedPagination,
+  readListMemory,
+  useSaveListMemory,
+} from "@/utils/listMemory";
 import { prApi } from "@/services/prApi";
 import PendingDispatchPanel from "@/components/pr/PendingDispatchPanel";
 import Pagination from "@/components/pagination";
@@ -46,25 +51,37 @@ function PurchaseRequisition() {
   const showPendingDispatchTab =
     isHQUser && getConfigValue("PR_USE_DELIVERY_ORDER");
 
-  // Local pagination state
-  const [searchValue, setSearchValue] = useState("");
+  const remembered = readListMemory("pr");
+  const [searchValue, setSearchValue] = useState(remembered.searchValue || "");
   const [totalCount, setTotalCount] = useState(0);
-  const [pagination, setPagination] = useState({
-    where: {
-      reqStatus: null,
-      itemsiteCode: userDetails?.siteCode,
-      suppCode: null,
-    },
-    like: null,
-    skip: 0,
-    limit: 10,
-    order: "reqDate DESC, reqTime DESC",
-  });
+  const [pagination, setPagination] = useState(() =>
+    mergeRememberedPagination(
+      {
+        where: {
+          reqStatus: null,
+          itemsiteCode: userDetails?.siteCode,
+          suppCode: null,
+        },
+        like: null,
+        skip: 0,
+        limit: 10,
+        order: "reqDate DESC, reqTime DESC",
+      },
+      remembered.pagination,
+    ),
+  );
   const [supplierOptions, setSupplierOptions] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("all");
-  const [mainTab, setMainTab] = useState("pr"); // "pr" or "approval"
-  const [approvalTab, setApprovalTab] = useState("posted"); // "posted", "approved", "rejected" for approval section
+  const [activeTab, setActiveTab] = useState(remembered.activeTab || "all");
+  const [mainTab, setMainTab] = useState(remembered.mainTab || "pr");
+  const [approvalTab, setApprovalTab] = useState(remembered.approvalTab || "posted");
+  useSaveListMemory("pr", {
+    searchValue,
+    activeTab,
+    pagination,
+    mainTab,
+    approvalTab,
+  });
   const [prDispatchMap, setPrDispatchMap] = useState({});
   const [pendingDispatchCount, setPendingDispatchCount] = useState(0);
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, use, memo, useCallback, useMemo } from "react";
+import React, { useState, useEffect, use, memo, useCallback, useMemo, useRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,8 +52,10 @@ import {
   resolveSiteName,
   formatOrdMemo4FromBatches,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
+import { priceFieldError } from "@/utils/postedTransferPrice";
 import {
   enrichStockItemsWithDecimalFlag,
   validateQtyForItemOrToast,
@@ -442,9 +444,9 @@ const EditDialog = memo(
           errors.push(qtyValidationMessageForItem(editData));
         }
         
-        // Only validate price if price viewing is enabled
-        if (userDetails?.isSettingViewPrice === "True" && (!editData?.docPrice || editData.docPrice <= 0)) {
-          errors.push("Price must be greater than 0");
+        if (userDetails?.isSettingViewPrice === "True") {
+          const priceError = priceFieldError(editData?.docPrice);
+          if (priceError) errors.push(priceError);
         }
       }
 
@@ -508,7 +510,7 @@ const EditDialog = memo(
                     id="price"
                     type="number"
                     min="0"
-                    value={editData?.docPrice || ""}
+                    value={editData?.docPrice ?? ""}
                     onChange={(e) => onEditCart(e, "docPrice")}
                     className="w-full"
                   />
@@ -525,6 +527,7 @@ const EditDialog = memo(
               onChange={(e) => onEditCart(e, "itemRemark")}
               placeholder="Enter remarks"
               className="w-full"
+              disabled={urlStatus == 7}
             />
           </div>
           <DialogFooter>
@@ -632,6 +635,9 @@ function AddSum({ docData }) {
   const urlStatus = urlDocNo ? (isPostedDoc ? "7" : "0") : urlStatusParam;
 
   const [cartData, setCartData] = useState([]);
+  const [saveLoading, setSaveLoading] = useState(false);
+  const [postLoading, setPostLoading] = useState(false);
+  const submitLockRef = useRef(false);
   const [originalStockList, setOriginalStockList] = useState([]);
   const linkCodeLookup = useMemo(
     () =>
@@ -1225,9 +1231,9 @@ function AddSum({ docData }) {
       const response = await apiService.get(
         `StkMovdocDtls${buildFilterQuery(filter ?? filter)}`
       );
-      const enrichedItems = (
-        await enrichStockItemsWithDecimalFlag(response)
-      ).map(roundStockLineMoney);
+      const enrichedItems = await attachDisplayLinkCodes(
+        (await enrichStockItemsWithDecimalFlag(response)).map(roundStockLineMoney),
+      );
       setCartItems(enrichedItems);
       setCartData(enrichedItems);
       setLoading(false);
@@ -1463,10 +1469,12 @@ function AddSum({ docData }) {
         return;
       }
       
-      // Only validate price if price viewing is enabled
-      if (userDetails?.isSettingViewPrice === "True" && !updatedEditData.docPrice) {
-        toast.error("Price is required");
-        return;
+      if (userDetails?.isSettingViewPrice === "True") {
+        const priceError = priceFieldError(updatedEditData.docPrice);
+        if (priceError) {
+          toast.error(priceError);
+          return;
+        }
       }
 
       console.log(updatedEditData, "updatedEditData");
@@ -2210,10 +2218,16 @@ function AddSum({ docData }) {
     console.log(stockHdrs, "stockHdrs");
     console.log(cartData, "cartData");
 
+    if (submitLockRef.current) return;
+
     if (!validateForm()) {
       console.log("Form is invalid, fix the errors and resubmit.");
       return;
     }
+
+    submitLockRef.current = true;
+    if (type === "save") setSaveLoading(true);
+    else if (type === "post") setPostLoading(true);
 
     try {
       let docNo;
@@ -2259,8 +2273,10 @@ function AddSum({ docData }) {
         docRef2: hdr.docRef2,
         docLines: urlDocNo ? hdr.docLines : details.length,
         docDate: hdr.docDate,
-        postDate: type === "post" ? new Date().toISOString() : hdr.postDate,
-        docStatus: type === "post" ? 7 : hdr.docStatus,
+        postDate: hdr.postDate,
+        // Stay Open until the lines and stock transactions have been written.
+        // Status 7 is set in a separate update at the end of a successful post.
+        docStatus: hdr.docStatus,
         docTerm: hdr.docTerm,
         docQty: totalCart.totalQty,
         docAmt: totalCart.totalAmt,
@@ -2618,6 +2634,14 @@ function AddSum({ docData }) {
           return;
         }
 
+        const alreadyPosted = hdr.docStatus === 7 || hdr.docStatus === "7";
+        if (!alreadyPosted) {
+          await apiService.post(`StkMovdocHdrs/update?[where][docNo]=${docNo}`, {
+            docStatus: "7",
+            postDate: new Date().toISOString(),
+          });
+        }
+
         message = "Stock Usage Posted successfully";
       }
 
@@ -2626,6 +2650,10 @@ function AddSum({ docData }) {
     } catch (error) {
       console.error("Submit error:", error);
       toast.error("Failed to submit form");
+    } finally {
+      submitLockRef.current = false;
+      setSaveLoading(false);
+      setPostLoading(false);
     }
   };
 
@@ -2676,10 +2704,22 @@ function AddSum({ docData }) {
                 onClick={(e) => {
                   onSubmit(e, "save");
                 }}
-                disabled={stockHdrs.docStatus === 7 || isVoidDocStatus(stockHdrs.docStatus)}
+                disabled={
+                  stockHdrs.docStatus === 7 ||
+                  isVoidDocStatus(stockHdrs.docStatus) ||
+                  saveLoading ||
+                  postLoading
+                }
                 className="cursor-pointer hover:bg-blue-600 transition-colors duration-150"
               >
-                Save
+                {saveLoading ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save"
+                )}
               </Button>
               <Button
                 variant="secondary"
@@ -2687,9 +2727,22 @@ function AddSum({ docData }) {
                   onSubmit(e, "post");
                 }}
                 className="cursor-pointer hover:bg-gray-200 transition-colors duration-150"
-                disabled={isVoidDocStatus(stockHdrs.docStatus) || (stockHdrs.docStatus === 7 && userDetails?.isSettingPostedChangePrice !== "True")}
+                disabled={
+                  isVoidDocStatus(stockHdrs.docStatus) ||
+                  (stockHdrs.docStatus === 7 &&
+                    userDetails?.isSettingPostedChangePrice !== "True") ||
+                  saveLoading ||
+                  postLoading
+                }
               >
-                Post
+                {postLoading ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Posting...
+                  </>
+                ) : (
+                  "Post"
+                )}
               </Button>
             </div>
           </div>

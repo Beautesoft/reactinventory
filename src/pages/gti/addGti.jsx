@@ -73,9 +73,11 @@ import {
   isHqUser,
   resolveSiteName,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
 import { pickItemBatch } from "@/utils/itemBatchMatch";
+import { priceFieldError, priceOnlyStockAmounts } from "@/utils/postedTransferPrice";
 import {
   applyItemBatchCostFromItemOnQty,
   applyRunningBalanceFromItemOnQty,
@@ -474,9 +476,9 @@ const EditDialog = memo(
           errors.push(`Cannot transfer ${Number(editData.docQty)}. Only ${Number(editData.originalQty)} available in stock.`);
         }
         
-        // Only validate price if price viewing is enabled
-        if (userDetails?.isSettingViewPrice === "True" && (!editData?.docPrice || editData.docPrice <= 0)) {
-          errors.push("Price must be greater than 0");
+        if (userDetails?.isSettingViewPrice === "True") {
+          const priceError = priceFieldError(editData?.docPrice);
+          if (priceError) errors.push(priceError);
         }
       }
 
@@ -548,7 +550,7 @@ const EditDialog = memo(
                     id="price"
                     type="number"
                     min="0"
-                    value={editData?.docPrice || ""}
+                    value={editData?.docPrice ?? ""}
                     onChange={(e) => onEditCart(e, "docPrice")}
                     className="w-full"
                   />
@@ -563,7 +565,7 @@ const EditDialog = memo(
                   value={editData?.docFocqty || ""}
                   onChange={(e) => onEditCart(e, "docFocqty")}
                   className="w-full"
-                  disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                  disabled={urlStatus == 7}
                 />
               </div>
               <div className="space-y-2">
@@ -577,7 +579,7 @@ const EditDialog = memo(
                   value={editData?.docPdisc || ""}
                   onChange={(e) => onEditCart(e, "docPdisc")}
                   className="w-full"
-                  disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                  disabled={urlStatus == 7}
                 />
               </div>
             </>
@@ -591,6 +593,7 @@ const EditDialog = memo(
               onChange={(e) => onEditCart(e, "itemRemark")}
               placeholder="Enter remarks"
               className="w-full"
+              disabled={urlStatus == 7}
             />
           </div>
 
@@ -1311,9 +1314,11 @@ function AddGti({ docData }) {
         })
       );
       
-      const enrichedItems = (
-        await enrichStockItemsWithDecimalFlag(reconstructedItems)
-      ).map(roundStockLineMoney);
+      const enrichedItems = await attachDisplayLinkCodes(
+        (await enrichStockItemsWithDecimalFlag(reconstructedItems)).map(
+          roundStockLineMoney,
+        ),
+      );
 
       setCartItems(enrichedItems);
       setCartData(enrichedItems);
@@ -1552,10 +1557,12 @@ function AddGti({ docData }) {
       return;
     }
     
-    // Only validate price if price viewing is enabled
-    if (userDetails?.isSettingViewPrice === "True" && !editData.docPrice) {
-      toast.error("Price is required");
-      return;
+    if (userDetails?.isSettingViewPrice === "True") {
+      const priceError = priceFieldError(editData.docPrice);
+      if (priceError) {
+        toast.error(priceError);
+        return;
+      }
     }
 
     const updatedItem = {
@@ -4453,9 +4460,10 @@ function AddGti({ docData }) {
   const editPostedStktrns = async (details, docNo) => {
     try {
       console.log("Editing posted Stktrns data:", details);
+      const grouped = groupCartItemsByItem(details);
 
       await Promise.all(
-        details.map(async (item) => {
+        grouped.map(async (item) => {
           try {
             // 1. Get the ORIGINAL Stktrns record (what was posted before) - for destination store
             const originalStktrnFilter = {
@@ -4471,6 +4479,25 @@ function AddGti({ docData }) {
             const originalStktrn = await apiService.get(
               `Stktrns?filter=${encodeURIComponent(JSON.stringify(originalStktrnFilter))}`
             );
+
+            if (originalStktrn?.length > 0) {
+              const amounts = priceOnlyStockAmounts(
+                originalStktrn[0],
+                item.docAmt,
+                1,
+              );
+              await apiService.post(
+                `Stktrns/update?where=${encodeURIComponent(
+                  JSON.stringify({
+                    trnDocno: docNo,
+                    storeNo: stockHdrs.tstoreNo,
+                    itemcode: item.itemcode + "0000",
+                  }),
+                )}`,
+                amounts,
+              );
+              return;
+            }
 
             // 2. Get CURRENT balance from ItemOnQties for destination store
             const currentBalanceFilter = {

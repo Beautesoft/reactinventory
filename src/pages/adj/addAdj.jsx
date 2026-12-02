@@ -54,8 +54,10 @@ import {
   formatOrdMemo4FromBatches,
   normalizeExpDate,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
+import { priceFieldError, priceOnlyStockAmounts } from "@/utils/postedTransferPrice";
 import { pickItemBatch, storedExpiryDay } from "@/utils/itemBatchMatch";
 import {
   enrichStockItemsWithDecimalFlag,
@@ -580,12 +582,9 @@ const EditDialog = memo(
           }
         }
 
-        // Only validate price if price viewing is enabled
-        if (
-          userDetails?.isSettingViewPrice === "True" &&
-          (!editData?.docPrice || editData.docPrice <= 0)
-        ) {
-          errors.push("Price must be greater than 0");
+        if (userDetails?.isSettingViewPrice === "True") {
+          const priceError = priceFieldError(editData?.docPrice);
+          if (priceError) errors.push(priceError);
         }
       }
 
@@ -642,9 +641,9 @@ const EditDialog = memo(
                     onChange={(e) => onEditCart(e, "docQty")}
                     className="w-full"
                     disabled={
-                      (urlStatus == 7 &&
-                      userDetails?.isSettingPostedChangePrice === "True") ||
-                      (editData?.transferType === 'specific' && editData?.selectedBatches)
+                      urlStatus == 7 ||
+                      (editData?.transferType === "specific" &&
+                        editData?.selectedBatches)
                     }
                   />
                 </div>
@@ -654,7 +653,7 @@ const EditDialog = memo(
                     id="price"
                     type="number"
                     min="0"
-                    value={editData?.docPrice || ""}
+                    value={editData?.docPrice ?? ""}
                     onChange={(e) => onEditCart(e, "docPrice")}
                     className="w-full"
                   />
@@ -730,10 +729,7 @@ const EditDialog = memo(
                 placeholder="Enter remarks"
                 className="w-full"
                 onChange={(e) => onEditCart(e, "itemRemark")}
-                disabled={
-                  urlStatus == 7 &&
-                  userDetails?.isSettingPostedChangePrice === "True"
-                }
+                disabled={urlStatus == 7}
               />
             </div>
           </div>
@@ -1581,10 +1577,12 @@ function AddAdj({ docData }) {
         })
       );
       
-      const enrichedItems = (
-        await enrichStockItemsWithDecimalFlag(reconstructedItems)
-      ).map(roundStockLineMoney);
-      
+      const enrichedItems = await attachDisplayLinkCodes(
+        (await enrichStockItemsWithDecimalFlag(reconstructedItems)).map(
+          roundStockLineMoney,
+        ),
+      );
+
       setCartItems(enrichedItems);
       setCartData(enrichedItems);
       setLoading(false);
@@ -1728,8 +1726,8 @@ function AddAdj({ docData }) {
     }
 
     // Add validation for price to ensure it's positive (only for complete numbers)
-    if (field === "Price" && value !== "" && !isNaN(Number(value)) && Number(value) <= 0) {
-      toast.error("Price must be greater than 0");
+    if (field === "Price" && value !== "" && priceFieldError(value) === "Price cannot be negative") {
+      toast.error("Price cannot be negative");
       return;
     }
 
@@ -1846,12 +1844,12 @@ function AddAdj({ docData }) {
       }
 
       // Only validate price if price viewing is enabled
-      if (
-        userDetails?.isSettingViewPrice === "True" &&
-        (!updatedEditData.docPrice || updatedEditData.docPrice <= 0)
-      ) {
-        toast.error("Price is required");
-        return;
+      if (userDetails?.isSettingViewPrice === "True") {
+        const priceError = priceFieldError(updatedEditData.docPrice);
+        if (priceError) {
+          toast.error(priceError);
+          return;
+        }
       }
 
       console.log(updatedEditData, "updatedEditData");
@@ -3045,9 +3043,9 @@ function AddAdj({ docData }) {
       }
     }
 
-    // Check if item has a price
-    if (!item.Price || item.Price <= 0) {
-      toast.error("Please enter a valid price");
+    const priceError = priceFieldError(item.Price);
+    if (priceError) {
+      toast.error(priceError === "Price is required" ? "Please enter a valid price" : priceError);
       return;
     }
 
@@ -3705,9 +3703,10 @@ function AddAdj({ docData }) {
   const editPostedStktrns = async (details, docNo) => {
     try {
       console.log("Editing posted Stktrns data:", details);
+      const grouped = groupCartItemsByItem(details);
 
       await Promise.all(
-        details.map(async (item) => {
+        grouped.map(async (item) => {
           try {
             // 1. Get the ORIGINAL Stktrns record (what was posted before)
             const originalStktrnFilter = {
@@ -3725,6 +3724,25 @@ function AddAdj({ docData }) {
                 JSON.stringify(originalStktrnFilter)
               )}`
             );
+
+            if (originalStktrn?.length > 0) {
+              const amounts = priceOnlyStockAmounts(
+                originalStktrn[0],
+                item.docAmt,
+                1,
+              );
+              await apiService.post(
+                `Stktrns/update?where=${encodeURIComponent(
+                  JSON.stringify({
+                    trnDocno: docNo,
+                    storeNo: userDetails.siteCode,
+                    itemcode: item.itemcode + "0000",
+                  }),
+                )}`,
+                amounts,
+              );
+              return;
+            }
 
             // 2. Get CURRENT balance from ItemOnQties
             const currentBalanceFilter = {

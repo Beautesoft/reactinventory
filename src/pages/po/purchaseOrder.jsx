@@ -17,6 +17,11 @@ import {
   buildFilterObject,
   buildFilterQuery,
 } from "@/utils/utils";
+import {
+  mergeRememberedPagination,
+  readListMemory,
+  useSaveListMemory,
+} from "@/utils/listMemory";
 import Pagination from "@/components/pagination";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -37,23 +42,29 @@ function PurchaseOrder() {
   const userDetails = JSON.parse(localStorage.getItem("userDetails"));
   const { goodsData, isLoading, setLoading, setGoodsData, setError } = useGrn();
 
-  // Local pagination state
-  const [searchValue, setSearchValue] = useState("");
+  const remembered = readListMemory("po");
+  const [searchValue, setSearchValue] = useState(remembered.searchValue || "");
   const [totalCount, setTotalCount] = useState(0);
-  const [pagination, setPagination] = useState({
-    where: {
-      poStatus: null,
-      itemsiteCode: userDetails?.siteCode,
-      suppCode: null,
-    },
-    like: null,
-    skip: 0,
-    limit: 10,
-    order: "poNo DESC",
-  });
+  const [pagination, setPagination] = useState(() =>
+    mergeRememberedPagination(
+      {
+        where: {
+          poStatus: null,
+          itemsiteCode: userDetails?.siteCode,
+          suppCode: null,
+        },
+        like: null,
+        skip: 0,
+        limit: 10,
+        order: "poNo DESC",
+      },
+      remembered.pagination,
+    ),
+  );
   const [supplierOptions, setSupplierOptions] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("all");
+  const [activeTab, setActiveTab] = useState(remembered.activeTab || "all");
+  useSaveListMemory("po", { searchValue, activeTab, pagination });
 
   const debouncedSearchValue = useDebounce(searchValue, 1000);
 

@@ -43,6 +43,8 @@ import {
   Package,
   Info,
   Printer,
+  Download,
+  Upload,
 } from "lucide-react";
 import { toast, Toaster } from "sonner";
 import moment from "moment";
@@ -101,6 +103,12 @@ import { MultiSelect } from "@/components/ui/multi-select";
 import { Badge } from "@/components/ui/badge";
 import { Command, CommandGroup, CommandItem } from "@/components/ui/command";
 import { printStockTakeList } from "./printStockTakeList";
+import {
+  collectStockTakeItemCodes,
+  downloadStockTakeTemplate,
+  matchStockTakeImport,
+} from "./stockTakeExcel";
+import * as XLSX from "xlsx";
 import {
   STOCK_TAKE_RESUME_KEY,
   isBlankCountedQty,
@@ -951,6 +959,10 @@ function AddTake({ docData }) {
 
   // Workflow state management for 2-step process
   const [workflowStep, setWorkflowStep] = useState(1); // 1=view & select, 2=enter qty & confirm
+  const excelInputRef = useRef(null);
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [pendingExcel, setPendingExcel] = useState(null);
+  const [excelReport, setExcelReport] = useState(null);
   const [stockTakeItems, setStockTakeItems] = useState([]); // Items for Step 2
   const [selectedItems, setSelectedItems] = useState(new Set()); // Selected items in Step 1
   const [originalItemOrder, setOriginalItemOrder] = useState([]); // Preserve order
@@ -1216,6 +1228,95 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
       setLoading(false); // Ensure loading is false after setting items
       setWorkflowStep(2);
     }, 50); // Small delay to allow UI to update and show loader
+  };
+
+  const applyExcelImport = (result) => {
+    const items = result.items.map((item) => {
+      const existing = cartData.find((cartItem) => matchesCartStockLine(cartItem, item));
+      return existing?.docId ? { ...item, docId: existing.docId } : item;
+    });
+    setSelectedItems(new Set(items.map((item) => getStockTakeListKey(item))));
+    setOriginalItemOrder(items);
+    setStockTakeItems(items);
+    setItemFilter((prev) => ({ ...prev, skip: 0 }));
+    setSearchValue("");
+    setWorkflowStep(2);
+    setExcelReport({
+      imported: result.importedCount,
+      skipped: result.skipped,
+    });
+  };
+
+  const fetchStockTakeBatches = async (itemCodes) => {
+    const rows = [];
+    for (let index = 0; index < itemCodes.length; index += 40) {
+      const chunk = itemCodes.slice(index, index + 40);
+      const filter = {
+        where: {
+          and: [
+            { siteCode: userDetails.siteCode },
+            { itemCode: { inq: chunk } },
+          ],
+        },
+      };
+      const response = await apiService.get(
+        `ItemBatches?filter=${encodeURIComponent(JSON.stringify(filter))}`
+      );
+      if (Array.isArray(response)) rows.push(...response);
+    }
+    return rows;
+  };
+
+  const runExcelImport = async (file) => {
+    const catalog = originalStockList.length > 0 ? originalStockList : stockList;
+    if (!catalog.length) {
+      toast.error("Stock items are still loading. Try the import again in a moment.");
+      return;
+    }
+    setExcelBusy(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: "array" });
+      const sheetName = workbook.SheetNames[0];
+      if (!sheetName) {
+        toast.error("The Excel file has no sheet.");
+        return;
+      }
+      const matrix = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+        header: 1,
+        raw: false,
+        defval: "",
+      });
+      const batchOn = getConfigValue("BATCH_NO") === "Yes";
+      const planned = collectStockTakeItemCodes(matrix, catalog);
+      if (planned.error) {
+        toast.error(planned.error);
+        return;
+      }
+      const batches = batchOn && planned.itemCodes.length
+        ? await fetchStockTakeBatches(planned.itemCodes)
+        : [];
+      const result = matchStockTakeImport(matrix, { catalog, batches, batchOn });
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      if (result.items.length === 0) {
+        setExcelReport({ imported: 0, skipped: result.skipped });
+        return;
+      }
+      if (stockTakeItems.length > 0) {
+        setPendingExcel(result);
+        return;
+      }
+      applyExcelImport(result);
+    } catch (error) {
+      console.error("Stock take Excel import failed:", error);
+      toast.error("Could not read the Excel file.");
+    } finally {
+      setExcelBusy(false);
+      if (excelInputRef.current) excelInputRef.current.value = "";
+    }
   };
 
   // Handle quantity change in Step 2
@@ -4384,6 +4485,39 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
                               <Button
                                 variant="outline"
                                 size="sm"
+                                onClick={() => downloadStockTakeTemplate(getConfigValue("BATCH_NO") === "Yes")}
+                                className="flex items-center gap-2"
+                              >
+                                <Download className="w-4 h-4" />
+                                Download template
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={excelBusy || loading}
+                                onClick={() => excelInputRef.current?.click()}
+                                className="flex items-center gap-2"
+                              >
+                                {excelBusy ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Upload className="w-4 h-4" />
+                                )}
+                                Import Excel
+                              </Button>
+                              <input
+                                ref={excelInputRef}
+                                type="file"
+                                accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                                className="hidden"
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  if (file) runExcelImport(file);
+                                }}
+                              />
+                              <Button
+                                variant="outline"
+                                size="sm"
                                 onClick={() => handlePrintStockTakeList(false)}
                                 disabled={selectedItems.size === 0}
                                 className="flex items-center gap-2"
@@ -4929,6 +5063,77 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
         onEditCart={handleEditCart}
         onSubmit={handleEditSubmit}
       />
+      <AlertDialog
+        open={Boolean(pendingExcel)}
+        onOpenChange={(open) => {
+          if (!open) setPendingExcel(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace the current count?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This replaces the items currently on the stock take sheet. Items
+              that are not in the file leave the sheet, and the next Save drops
+              them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setPendingExcel(null)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingExcel) applyExcelImport(pendingExcel);
+                setPendingExcel(null);
+              }}
+            >
+              Replace
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Dialog
+        open={Boolean(excelReport)}
+        onOpenChange={(open) => {
+          if (!open) setExcelReport(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-[560px]">
+          <DialogHeader>
+            <DialogTitle>Excel import</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <p>
+              {excelReport?.imported
+                ? `${excelReport.imported} line${excelReport.imported === 1 ? "" : "s"} ready on the stock take. Save when the counts look right.`
+                : "No lines were imported."}
+            </p>
+            {excelReport?.skipped?.length > 0 && (
+              <div className="max-h-60 overflow-y-auto rounded-md border p-3">
+                <p className="font-medium mb-2">
+                  {excelReport.skipped.length} row{excelReport.skipped.length === 1 ? "" : "s"} skipped
+                </p>
+                <ul className="space-y-1">
+                  {excelReport.skipped.slice(0, 50).map((row) => (
+                    <li key={`${row.row}-${row.message}`}>
+                      Row {row.row}: {row.message}
+                    </li>
+                  ))}
+                </ul>
+                {excelReport.skipped.length > 50 && (
+                  <p className="mt-2 text-gray-500">
+                    And {excelReport.skipped.length - 50} more.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button onClick={() => setExcelReport(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>

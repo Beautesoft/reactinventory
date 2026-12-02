@@ -96,6 +96,13 @@ const ZOOM_OPTIONS = [
 
 // Print-specific CSS styles (pdf-export-full is for html2canvas on screen, not print media)
 const printStyles = `
+  .print-signature-cell {
+    padding: 8px 8px 4px !important;
+  }
+  .print-signature > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 12px !important;
+    margin-bottom: 0 !important;
+  }
   html.pdf-export-full .print-preview-screen-table {
     display: none !important;
   }
@@ -105,22 +112,93 @@ const printStyles = `
   html.pdf-export-full .print-preview-full-table {
     display: block !important;
   }
+  html.pdf-export-full #printable-content {
+    width: 210mm !important;
+    max-width: 210mm !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+    padding: 6mm !important;
+  }
+  html.pdf-export-full .print-doc-page {
+    margin-bottom: 0 !important;
+  }
+  html.pdf-export-full .print-header {
+    margin-bottom: 6px !important;
+  }
+  html.pdf-export-full .print-header h2 {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
+  html.pdf-export-full .print-header p {
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
+  html.pdf-export-full .print-title {
+    margin: 4px 0 !important;
+    padding: 3px 8px !important;
+  }
+  html.pdf-export-full .print-title h3 {
+    font-size: 13px !important;
+    line-height: 1.2 !important;
+  }
+  html.pdf-export-full .print-fields,
+  html.pdf-export-full .print-fields .grid {
+    font-size: 10px !important;
+    line-height: 1.25 !important;
+    margin-top: 0 !important;
+    margin-bottom: 4px !important;
+  }
+  html.pdf-export-full .print-fields p {
+    margin: 0 !important;
+  }
+  html.pdf-export-full .print-table {
+    table-layout: fixed !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-bottom: 0 !important;
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+  }
+  html.pdf-export-full .print-table th,
+  html.pdf-export-full .print-table td {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    padding: 2px 4px !important;
+  }
+  html.pdf-export-full .print-signature-cell {
+    padding: 8px 8px 4px !important;
+  }
+  html.pdf-export-full .print-signature {
+    margin: 0 !important;
+  }
+  html.pdf-export-full .print-signature > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 18px !important;
+    margin-bottom: 0 !important;
+  }
+  html.pdf-export-full .print-signature p {
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
   @media print {
     .print-content {
       max-width: none !important;
-      padding: 5mm !important;
+      padding: 6mm !important;
       margin: 0 !important;
       border: none !important;
     }
     
     .print-table {
       font-size: 10px !important;
-      line-height: 1.2 !important;
+      line-height: 1.15 !important;
+      margin-bottom: 0 !important;
     }
     
     .print-table th,
     .print-table td {
-      padding: 4px 6px !important;
+      padding: 2px 4px !important;
       border: 1px solid #ccc !important;
     }
     
@@ -129,41 +207,61 @@ const printStyles = `
       font-weight: bold !important;
     }
     
+    .print-doc-page {
+      margin-bottom: 0 !important;
+    }
+
     .print-header {
-      margin-bottom: 15px !important;
+      margin-bottom: 6px !important;
     }
     
     .print-header h2 {
-      font-size: 16px !important;
-      margin: 4px 0 !important;
+      font-size: 14px !important;
+      line-height: 1.2 !important;
+      margin: 0 !important;
     }
     
     .print-header p {
-      font-size: 11px !important;
-      margin: 2px 0 !important;
+      font-size: 10px !important;
+      line-height: 1.2 !important;
+      margin: 0 !important;
     }
     
     .print-title {
-      font-size: 14px !important;
-      margin: 8px 0 !important;
+      font-size: 13px !important;
+      margin: 4px 0 !important;
+      padding: 3px 8px !important;
     }
     
-    .print-fields {
+    .print-fields,
+    .print-fields .grid {
       font-size: 10px !important;
-      margin: 8px 0 !important;
+      line-height: 1.25 !important;
+      margin-top: 0 !important;
+      margin-bottom: 4px !important;
     }
     
     .print-fields p {
-      margin: 3px 0 !important;
+      margin: 0 !important;
     }
     
+    .print-signature-cell {
+      padding: 8px 8px 4px !important;
+    }
+
     .print-signature {
-      font-size: 10px !important;
-      margin: 5px 0 !important;
+      margin: 0 !important;
+    }
+
+    .print-signature > :not([hidden]) ~ :not([hidden]) {
+      margin-top: 18px !important;
+      margin-bottom: 0 !important;
     }
     
     .print-signature p {
-      margin: 2px 0 !important;
+      font-size: 11px !important;
+      line-height: 1.2 !important;
+      margin: 0 !important;
     }
     
     /* Hide non-essential elements in print */
@@ -207,15 +305,15 @@ const printStyles = `
     }
     
     .print-cell {
-      padding: 3px 4px !important;
+      padding: 2px 4px !important;
       height: auto !important;
       min-height: 0 !important;
-      line-height: 1.3 !important;
+      line-height: 1.15 !important;
     }
     
     /* Reduce margins and padding for print */
     .print-table th {
-      padding: 3px 4px !important;
+      padding: 2px 4px !important;
       height: auto !important;
       min-height: 0 !important;
     }
@@ -405,6 +503,17 @@ function paintPdfPages(pdf, canvas, pages) {
   });
 }
 
+/** Share the configured weights across the page so extra admin columns stay inside A4. */
+function columnWidthPercents(widths) {
+  if (!Array.isArray(widths) || widths.length === 0) return [];
+  const total = widths.reduce((sum, width) => sum + Number(width || 0), 0);
+  if (!total) {
+    const share = (100 / widths.length).toFixed(2);
+    return widths.map(() => `${share}%`);
+  }
+  return widths.map((width) => `${((Number(width || 0) / total) * 100).toFixed(2)}%`);
+}
+
 function printDetailMovCode(documentType) {
   const key = String(documentType || "").toLowerCase();
   return PRINT_DETAIL_MOV_CODE[key] || key.toUpperCase();
@@ -516,7 +625,7 @@ function PrintPreview({
         admin: {
           headers: ['No', 'Item Code', 'Item Description', 'Batch', 'Required Qty', 'Approved Qty', 'Unit Price', 'Amount', 'itemCost', 'Total itemCost'],
           keys: ['no', 'itemcode', 'itemdesc', 'batchselect', 'docQty', 'approvedQty', 'docPrice', 'docAmt', 'itemCost', 'totalCost'],
-          widths: [8, 12, 24, 10, 8, 8, 10, 10, 10, 10],
+          widths: [6, 16, 20, 10, 8, 8, 10, 10, 10, 12],
           alignments: ['left', 'left', 'left', 'left', 'right', 'right', 'right', 'right', 'right', 'right'],
           colSpan: 4
         }
@@ -534,7 +643,7 @@ function PrintPreview({
         admin: {
           headers: ['No', 'Item Code', 'Item Description', 'Batch', 'Required Qty', 'Unit Price', 'Amount', 'itemCost', 'Total itemCost'],
           keys: ['no', 'itemcode', 'itemdesc', 'batchselect', 'docQty', 'docPrice', 'docAmt', 'itemCost', 'totalCost'],
-          widths: [8, 12, 28, 12, 10, 12, 12, 12, 12],
+          widths: [5, 18, 22, 11, 7, 10, 10, 10, 17],
           alignments: ['left', 'left', 'left', 'left', 'right', 'right', 'right', 'right', 'right'],
           colSpan: 4
         }
@@ -552,7 +661,7 @@ function PrintPreview({
         admin: {
           headers: ['No', 'Item Code', 'Item Description', 'Batch', 'Qty', 'Unit Price', 'Amount', 'itemCost', 'Total itemCost'],
           keys: ['no', 'itemcode', 'itemdesc', 'batchselect', 'docQty', 'docPrice', 'docAmt', 'itemCost', 'totalCost'],
-          widths: [8, 12, 28, 12, 10, 12, 12, 12, 12],
+          widths: [5, 18, 22, 11, 7, 10, 10, 10, 17],
           alignments: ['left', 'left', 'left', 'left', 'right', 'right', 'right', 'right', 'right'],
           colSpan: 4
         }
@@ -563,6 +672,10 @@ function PrintPreview({
   // Update current mode based on selection and permissions
   const effectiveMode = selectedMode; // Allow mode switching regardless of admin status
   const currentColumnConfig = columnConfigs[effectiveMode];
+  const columnPercents = useMemo(
+    () => columnWidthPercents(currentColumnConfig.widths),
+    [currentColumnConfig]
+  );
 
   // Add print styles to document head
   useEffect(() => {
@@ -867,31 +980,31 @@ function PrintPreview({
       key={`tke-${rowNo}-${item.itemcode}-${item.batchselect}`}
       className="border-b hover:bg-gray-50 print-row print-data-row"
     >
-      <td className="py-3 px-3 print-cell">{item.showItem ? item.itemNo : ""}</td>
-      <td className="py-3 px-3 print-cell font-medium">
+      <td className="py-1.5 px-1 print-cell align-top break-words">{item.showItem ? item.itemNo : ""}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words font-medium">
         {item.showItem ? item.itemcode : ""}
       </td>
-      <td className="py-3 px-3 print-cell">{item.showItem ? item.itemdesc : ""}</td>
-      <td className="py-3 px-3 print-cell">{item.batchselect || "-"}</td>
-      <td className="py-3 px-3 print-cell">{item.expiry ? format_Date(item.expiry) : "-"}</td>
-      <td className="py-3 px-3 print-cell text-right font-medium">
+      <td className="py-1.5 px-1 print-cell align-top break-words">{item.showItem ? item.itemdesc : ""}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words">{item.batchselect || "-"}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words">{item.expiry ? format_Date(item.expiry) : "-"}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words text-right font-medium">
         {renderStockTakeQty(item.docQty)}
       </td>
-      <td className="py-3 px-3 print-cell text-right">
+      <td className="py-1.5 px-1 print-cell align-top break-words text-right">
         {item.showItem ? item.systemQty : ""}
       </td>
-      <td className="py-3 px-3 print-cell text-right">
+      <td className="py-1.5 px-1 print-cell align-top break-words text-right">
         {item.showItem && item.variance != null && item.variance !== ""
           ? Number(item.variance).toFixed(2)
           : ""}
       </td>
-      <td className="py-3 px-3 print-cell">{item.showItem ? item.remarks || "" : ""}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words">{item.showItem ? item.remarks || "" : ""}</td>
       {effectiveMode === "admin" && (
         <>
-          <td className="py-3 px-3 print-cell text-right">
+          <td className="py-1.5 px-1 print-cell align-top break-words text-right">
             {item.showItem ? Number(item.docPrice || 0).toFixed(2) : ""}
           </td>
-          <td className="py-3 px-3 print-cell text-right">
+          <td className="py-1.5 px-1 print-cell align-top break-words text-right">
             {item.showItem ? Number(item.itemCost || 0).toFixed(2) : ""}
           </td>
         </>
@@ -907,28 +1020,28 @@ function PrintPreview({
       key={`line-${rowNo}-${item.itemcode ?? item.itemdesc ?? rowNo}`}
       className="border-b hover:bg-gray-50 print-row print-data-row"
     >
-      <td className="py-3 px-3 print-cell">{rowNo}</td>
-      <td className="py-3 px-3 print-cell font-medium">{item.itemcode}</td>
-      <td className="py-3 px-3 print-cell">{item.itemdesc}</td>
-      <td className="py-3 px-3 print-cell">{item.batchselect || "-"}</td>
-      <td className="py-3 px-3 print-cell text-right font-medium">{item.docQty}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words">{rowNo}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words font-medium">{item.itemcode}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words">{item.itemdesc}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words">{item.batchselect || "-"}</td>
+      <td className="py-1.5 px-1 print-cell align-top break-words text-right font-medium">{item.docQty}</td>
       {isPRApproved && (
-        <td className="py-3 px-3 print-cell text-right font-medium">
+        <td className="py-1.5 px-1 print-cell align-top break-words text-right font-medium">
           {item.approvedQty != null ? item.approvedQty : "-"}
         </td>
       )}
       {effectiveMode === "admin" && (
         <>
-          <td className="py-3 px-3 print-cell text-right">
+          <td className="py-1.5 px-1 print-cell align-top break-words text-right">
             {item.docPrice ? parseFloat(item.docPrice).toFixed(2) : "-"}
           </td>
-          <td className="py-3 px-3 print-cell text-right font-medium">
+          <td className="py-1.5 px-1 print-cell align-top break-words text-right font-medium">
             {item.docAmt ? parseFloat(item.docAmt).toFixed(2) : "-"}
           </td>
-          <td className="py-3 px-3 print-cell text-right">
+          <td className="py-1.5 px-1 print-cell align-top break-words text-right">
             {(parseFloat(item.itemCost) || 0).toFixed(2)}
           </td>
-          <td className="py-3 px-3 print-cell text-right font-medium">
+          <td className="py-1.5 px-1 print-cell align-top break-words text-right font-medium">
             {((item.docQty * (parseFloat(item.itemCost) || 0)) || 0).toFixed(2)}
           </td>
         </>
@@ -938,36 +1051,36 @@ function PrintPreview({
 
   const renderGrandTotalRow = () =>
     isTke ? (
-    <tr className="border-t-4 border-double border-black bg-blue-50 font-bold text-lg print-keep-together">
-      <td colSpan={5} className="py-4 px-4 text-right">
+    <tr className="border-t-4 border-double border-black bg-blue-50 font-bold text-sm print-keep-together">
+      <td colSpan={5} className="py-2 px-1 text-right break-words">
         Grand Total:
       </td>
-      <td className="py-4 px-4 text-right text-blue-800">
+      <td className="py-2 px-1 text-right break-words text-blue-800">
         {filteredItems.reduce((sum, item) => sum + (Number(item.countForTotal) || 0), 0)}
       </td>
       <td colSpan={effectiveMode === "admin" ? 5 : 3} />
     </tr>
   ) : (
-    <tr className="border-t-4 border-double border-black bg-blue-50 font-bold text-lg print-keep-together">
-      <td colSpan={currentColumnConfig.colSpan} className="py-4 px-4 text-right">
+    <tr className="border-t-4 border-double border-black bg-blue-50 font-bold text-sm print-keep-together">
+      <td colSpan={currentColumnConfig.colSpan} className="py-2 px-1 text-right break-words">
         Grand Total:
       </td>
-      <td className="py-4 px-4 text-right text-blue-800">
+      <td className="py-2 px-1 text-right break-words text-blue-800">
         {filteredItems.reduce((sum, item) => sum + (item.docQty || 0), 0)}
       </td>
       {isPRApproved && (
-        <td className="py-4 px-4 text-right text-blue-800">
+        <td className="py-2 px-1 text-right break-words text-blue-800">
           {filteredItems.reduce((sum, item) => sum + (parseFloat(item.approvedQty) || 0), 0)}
         </td>
       )}
       {effectiveMode === "admin" && (
         <>
-          <td className="py-4 px-4 text-right">-</td>
-          <td className="py-4 px-4 text-right text-blue-800">
+          <td className="py-2 px-1 text-right break-words">-</td>
+          <td className="py-2 px-1 text-right break-words text-blue-800">
             {filteredItems.reduce((sum, item) => sum + (parseFloat(item.docAmt) || 0), 0).toFixed(2)}
           </td>
-          <td className="py-4 px-4 text-right">-</td>
-          <td className="py-4 px-4 text-right text-blue-800">
+          <td className="py-2 px-1 text-right break-words">-</td>
+          <td className="py-2 px-1 text-right break-words text-blue-800">
             {filteredItems
               .reduce((sum, item) => sum + (item.docQty * (parseFloat(item.itemCost) || 0) || 0), 0)
               .toFixed(2)}
@@ -980,7 +1093,7 @@ function PrintPreview({
   const renderSignatureRows = () =>
     documentType === "grn" || documentType === "gto" ? (
       <tr className="border-t border-gray-300 print-keep-together">
-        <td colSpan={currentColumnConfig.headers.length} className="py-4 px-4">
+        <td colSpan={currentColumnConfig.headers.length} className="print-signature-cell py-4 px-4">
           <div className="space-y-2 print-signature">
             <p className="font-semibold text-sm">Authorised Signature:</p>
             <p className="font-semibold text-sm">Sender:</p>
@@ -1306,6 +1419,12 @@ function PrintPreview({
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           const printArea = document.querySelector("#printable-content");
           let layout = { cssHeight: 0, rowBottoms: [], headers: [] };
+          const captureWidth = Math.ceil(
+            Math.max(printArea.scrollWidth, printArea.offsetWidth)
+          );
+          const captureHeight = Math.ceil(
+            Math.max(printArea.scrollHeight, printArea.offsetHeight)
+          );
 
           const canvas = await html2canvas(printArea, {
             scale: 2,
@@ -1314,14 +1433,25 @@ function PrintPreview({
             backgroundColor: "#ffffff",
             removeContainer: true,
             allowTaint: true,
+            windowWidth: captureWidth,
+            windowHeight: captureHeight,
             onclone: (clonedDoc) => {
               clonedDoc.documentElement.classList.add("pdf-export-full");
               const clonedElement =
                 clonedDoc.querySelector("#printable-content");
               if (clonedElement) {
                 clonedElement.style.width = "210mm";
+                clonedElement.style.maxWidth = "210mm";
+                clonedElement.style.boxSizing = "border-box";
                 clonedElement.style.margin = "0";
-                clonedElement.style.padding = "10mm";
+                clonedElement.style.padding = "6mm";
+                clonedElement.style.overflow = "visible";
+                clonedElement.querySelectorAll("table").forEach((table) => {
+                  table.style.tableLayout = "fixed";
+                  table.style.width = "100%";
+                  table.style.maxWidth = "100%";
+                  table.style.marginBottom = "0";
+                });
                 void clonedElement.offsetHeight;
                 layout = measurePrintLayout(clonedElement);
               }
@@ -1574,13 +1704,18 @@ function PrintPreview({
 
         {/* Screen: paginated preview (hidden when printing) */}
         <div className="print-preview-screen-table block print:hidden">
-        <table className="w-full text-sm border-collapse mb-6 print-table">
+        <table className="w-full max-w-full table-fixed text-sm border-collapse mb-6 print-table">
+          <colgroup>
+            {columnPercents.map((width, index) => (
+              <col key={index} style={{ width }} />
+            ))}
+          </colgroup>
           <thead>
             <tr className="border-y bg-gray-50">
               {currentColumnConfig.headers.map((header, index) => (
                 <th
                   key={index}
-                  className={`py-3 px-4 text-${currentColumnConfig.alignments[index] || "left"} font-semibold`}
+                  className={`py-2 px-1 align-bottom break-words text-${currentColumnConfig.alignments[index] || "left"} font-semibold`}
                 >
                   {header}
                 </th>
@@ -1610,13 +1745,18 @@ function PrintPreview({
                 className={`print-doc-page mb-6 ${!isLastChunk ? "print-doc-page-break" : ""}`}
               >
                 {chunkIndex === 0 && renderPrintDocumentHeader()}
-                <table className="w-full text-sm border-collapse mb-6 print-table">
+                <table className="w-full max-w-full table-fixed text-xs border-collapse mb-6 print-table">
+                  <colgroup>
+                    {columnPercents.map((width, index) => (
+                      <col key={`print-col-${chunkIndex}-${index}`} style={{ width }} />
+                    ))}
+                  </colgroup>
                   <thead>
                     <tr className="border-y bg-gray-50">
                       {currentColumnConfig.headers.map((header, index) => (
                         <th
                           key={index}
-                          className={`py-3 px-4 text-${currentColumnConfig.alignments[index] || "left"} font-semibold`}
+                          className={`py-2 px-1 align-bottom break-words text-${currentColumnConfig.alignments[index] || "left"} font-semibold`}
                         >
                           {header}
                         </th>

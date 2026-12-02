@@ -17,6 +17,11 @@ import {
   buildFilterObject,
   buildFilterQuery,
 } from "@/utils/utils";
+import {
+  mergeRememberedPagination,
+  readListMemory,
+  useSaveListMemory,
+} from "@/utils/listMemory";
 import Pagination from "@/components/pagination";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -32,28 +37,42 @@ function GoodsTransferOut() {
   const userDetails = JSON.parse(localStorage.getItem("userDetails"));
   const { goodsData, isLoading, setLoading, setGoodsData, setError } = useGto();
 
-  const [searchValue, setSearchValue] = useState("");
+  const remembered = readListMemory("gto");
+  const [searchValue, setSearchValue] = useState(remembered.searchValue || "");
   const [totalCount, setTotalCount] = useState(0);
   const [initialLoading, setInitialLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("all");
-  const [showOwnRecords, setShowOwnRecords] = useState(false);
+  const [activeTab, setActiveTab] = useState(remembered.activeTab || "all");
+  const [showOwnRecords, setShowOwnRecords] = useState(
+    Boolean(remembered.showOwnRecords),
+  );
   const [ownGoodsData, setOwnGoodsData] = useState([]);
   const [filteredOwnData, setFilteredOwnData] = useState([]);
   const [ownLoading, setOwnLoading] = useState(false);
-  const [pagination, setPagination] = useState({
-    where: {
-      docStatus: null,
-      movCode: "TFRT",
-      storeNo: userDetails?.siteCode,
-    },
-    like: null,
-    skip: 0,
-    limit: 10,
-    order: "docNo DESC",
-  });
-  const [ownPagination, setOwnPagination] = useState({
-    page: 1,
-    limit: 10
+  const [pagination, setPagination] = useState(() =>
+    mergeRememberedPagination(
+      {
+        where: {
+          docStatus: null,
+          movCode: "TFRT",
+          storeNo: userDetails?.siteCode,
+        },
+        like: null,
+        skip: 0,
+        limit: 10,
+        order: "docNo DESC",
+      },
+      remembered.pagination,
+    ),
+  );
+  const [ownPagination, setOwnPagination] = useState(
+    remembered.ownPagination || { page: 1, limit: 10 },
+  );
+  useSaveListMemory("gto", {
+    searchValue,
+    activeTab,
+    pagination,
+    showOwnRecords,
+    ownPagination,
   });
   const [ownTotalCount, setOwnTotalCount] = useState(0);
 
@@ -104,6 +123,7 @@ function GoodsTransferOut() {
     const initialize = async () => {
       try {
         await getNoteTable();
+        if (showOwnRecords) await fetchOwnRecords();
       } catch (error) {
         console.error("Error initializing:", error);
       } finally {

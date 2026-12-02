@@ -70,6 +70,7 @@ import {
   isHqUser,
   resolveSiteName,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
 import { pickItemBatch } from "@/utils/itemBatchMatch";
@@ -81,6 +82,11 @@ import {
   roundBatchUnitCost,
   weightedInventoryUnitCostFromTransferItem,
 } from "@/utils/itemOnQtyBalance";
+import {
+  priceFieldError,
+  priceOnlyStockAmounts,
+  signedTransferValues,
+} from "@/utils/postedTransferPrice";
 import {
   enrichStockItemsWithDecimalFlag,
   validateQtyForItemOrToast,
@@ -160,8 +166,14 @@ const EditDialog = memo(
           errors.push(qtyValidationMessageForItem(editData));
         }
 
-        // Check if quantity exceeds available stock for transfers
+        // Posted documents can change price only. Quantity is locked, and the
+        // line qty is already out of stock, so the on-hand check must not block
+        // a price correction.
+        const postedPriceOnly =
+          urlStatus == 7 &&
+          userDetails?.isSettingPostedChangePrice === "True";
         if (
+          !postedPriceOnly &&
           editData?.docQty &&
           editData?.originalQty &&
           Number(editData.docQty) > Number(editData.originalQty)
@@ -171,12 +183,9 @@ const EditDialog = memo(
           );
         }
 
-        // Only validate price if price viewing is enabled
-        if (
-          userDetails?.isSettingViewPrice === "True" &&
-          (!editData?.docPrice || editData.docPrice <= 0)
-        ) {
-          errors.push("Price must be greater than 0");
+        if (userDetails?.isSettingViewPrice === "True") {
+          const priceError = priceFieldError(editData?.docPrice);
+          if (priceError) errors.push(priceError);
         }
       }
 
@@ -233,8 +242,7 @@ const EditDialog = memo(
                   onChange={(e) => onEditCart(e, "docQty")}
                   className="w-full"
                   disabled={
-                    (urlStatus == 7 &&
-                      userDetails?.isSettingPostedChangePrice === "True") ||
+                    urlStatus == 7 ||
                     (editData?.transferType === "specific" &&
                       editData?.batchDetails)
                   }
@@ -247,7 +255,7 @@ const EditDialog = memo(
                     id="price"
                     type="number"
                     min="0"
-                    value={editData?.docPrice || ""}
+                    value={editData?.docPrice ?? ""}
                     onChange={(e) => onEditCart(e, "docPrice")}
                     className="w-full"
                   />
@@ -262,10 +270,7 @@ const EditDialog = memo(
                   value={editData?.docFocqty || ""}
                   onChange={(e) => onEditCart(e, "docFocqty")}
                   className="w-full"
-                  disabled={
-                    urlStatus == 7 &&
-                    userDetails?.isSettingPostedChangePrice !== "True"
-                  }
+                  disabled={urlStatus == 7}
                 />
               </div>
               <div className="space-y-2">
@@ -279,10 +284,7 @@ const EditDialog = memo(
                   value={editData?.docPdisc || ""}
                   onChange={(e) => onEditCart(e, "docPdisc")}
                   className="w-full"
-                  disabled={
-                    urlStatus == 7 &&
-                    userDetails?.isSettingPostedChangePrice !== "True"
-                  }
+                  disabled={urlStatus == 7}
                 />
               </div>
             </>
@@ -295,6 +297,7 @@ const EditDialog = memo(
               onChange={(e) => onEditCart(e, "itemRemark")}
               placeholder="Enter remarks"
               className="w-full"
+              disabled={urlStatus == 7}
             />
           </div>
           <DialogFooter>
@@ -1347,8 +1350,9 @@ function AddGto({ docData }) {
         }),
       );
 
-      const enrichedItems =
-        await enrichStockItemsWithDecimalFlag(reconstructedItems);
+      const enrichedItems = await attachDisplayLinkCodes(
+        await enrichStockItemsWithDecimalFlag(reconstructedItems),
+      );
 
       setCartItems(enrichedItems);
       setCartData(enrichedItems);
@@ -1698,7 +1702,9 @@ function AddGto({ docData }) {
       ) {
         const qty = parseFloat(updated.docQty || 0);
         const focQty = parseFloat(updated.docFocqty || 0);
-        const price = parseFloat(updated.docPrice || 0);
+        const rawPrice = updated.docPrice;
+        const price =
+          rawPrice === "" || rawPrice == null ? 0 : parseFloat(rawPrice);
         const discPer = parseFloat(updated.docPdisc || 0);
 
         // Calculate total quantity (regular + FOC)
@@ -1715,7 +1721,10 @@ function AddGto({ docData }) {
         updated.docTtlqty = totalQty;
         updated.docDisc = discAmt; // Already formatted to 2 decimal places
         updated.docAmt = finalAmt; // Already formatted to 2 decimal places
-        updated.docPrice = parseFloat(price.toFixed(2)); // Format price to 2 decimal places
+        updated.docPrice =
+          rawPrice === "" || rawPrice == null || Number.isNaN(price)
+            ? rawPrice
+            : parseFloat(price.toFixed(2));
         updated.docPdisc = parseFloat(discPer.toFixed(2)); // Format discount % to 2 decimal places
       }
 
@@ -1733,10 +1742,12 @@ function AddGto({ docData }) {
       return;
     }
 
-    // Only validate price if price viewing is enabled
-    if (userDetails?.isSettingViewPrice === "True" && !editData.docPrice) {
-      toast.error("Price is required");
-      return;
+    if (userDetails?.isSettingViewPrice === "True") {
+      const priceError = priceFieldError(editData.docPrice);
+      if (priceError) {
+        toast.error(priceError);
+        return;
+      }
     }
 
     // Ensure all amount fields are formatted to exactly 2 decimal places before saving
@@ -3581,151 +3592,93 @@ function AddGto({ docData }) {
     }
   };
 
+  const syncPostedStoreStktrn = async (item, docNo, storeNo, direction) => {
+    const itemcode = `${item.itemcode}0000`;
+    const originalRows = await apiService.get(
+      `Stktrns?filter=${encodeURIComponent(
+        JSON.stringify({
+          where: { and: [{ trnDocno: docNo }, { storeNo }, { itemcode }] },
+        }),
+      )}`,
+    );
+
+    if (!originalRows?.length) {
+      if (direction > 0) {
+        console.log(
+          `No to-store Stktrns for ${item.itemcode} at ${storeNo}; leaving it unchanged`,
+        );
+      }
+      return null;
+    }
+
+    const original = originalRows[0];
+    const amounts = priceOnlyStockAmounts(original, item.docAmt, direction);
+
+    await apiService.post(
+      `Stktrns/update?where=${encodeURIComponent(
+        JSON.stringify({ trnDocno: docNo, storeNo, itemcode }),
+      )}`,
+      amounts,
+    );
+    console.log(
+      `Updated Stktrns price for ${item.itemcode} at ${storeNo}: amt ${amounts.trnAmt}, balcst ${amounts.trnBalcst}`,
+    );
+    return original;
+  };
+
   const editPostedStktrns = async (details, docNo) => {
     try {
       console.log("Editing posted Stktrns data:", details);
 
+      const grouped = groupCartItemsByItem(details);
       await Promise.all(
-        details.map(async (item) => {
+        grouped.map(async (item) => {
           try {
-            // 1. Get the ORIGINAL Stktrns record (what was posted before) - for source store
-            const originalStktrnFilter = {
-              where: {
-                and: [
-                  { trnDocno: docNo },
-                  { storeNo: stockHdrs.fstoreNo }, // Source store
-                  { itemcode: item.itemcode + "0000" },
-                ],
-              },
-            };
-
-            const originalStktrn = await apiService.get(
-              `Stktrns?filter=${encodeURIComponent(
-                JSON.stringify(originalStktrnFilter),
-              )}`,
+            const sourceOriginal = await syncPostedStoreStktrn(
+              item,
+              docNo,
+              stockHdrs.fstoreNo,
+              -1,
             );
+            await syncPostedStoreStktrn(item, docNo, stockHdrs.tstoreNo, 1);
 
-            // 2. Get CURRENT balance from ItemOnQties for source store
-            const currentBalanceFilter = {
-              where: {
-                and: [
-                  { itemcode: item.itemcode + "0000" },
-                  { uom: item.docUom },
-                  { sitecode: stockHdrs.fstoreNo }, // Source store
-                ],
-              },
-            };
+            if (sourceOriginal) {
+              return;
+            }
 
             console.log(
-              `🔍 ItemOnQties filter for source store:`,
-              currentBalanceFilter,
+              `🆕 No existing Stktrns found for item ${item.itemcode}, creating new...`,
             );
-
-            let newBalQty, newBalCost, itemBatchCost;
+            const signed = signedTransferValues(item.docQty, item.docAmt, -1);
+            let newBalQty = signed.trnQty;
+            let newBalCost = signed.trnAmt;
+            let itemBatchCost = item.batchCost;
 
             try {
-              const url = `Itemonqties?filter=${encodeURIComponent(
-                JSON.stringify(currentBalanceFilter),
-              )}`;
-              console.log(`🔍 ItemOnQties URL:`, url);
-
-              const resp = await apiService.get(url);
-              console.log(`🔍 ItemOnQties response:`, resp);
-
-              if (resp && resp.length > 0) {
-                const currentBalance = resp[0];
-                console.log(`🔍 Current balance found:`, currentBalance);
-
-                if (originalStktrn && originalStktrn.length > 0) {
-                  const original = originalStktrn[0];
-                  console.log(`🔍 Original Stktrns found:`, original);
-
-                  // 3. Calculate NEW balance: Current - Original + New
-                  // This is the key difference from regular posting!
-                  newBalQty =
-                    Number(currentBalance.trnBalqty) -
-                    Number(original.trnQty) +
-                    Number(item.docQty);
-                  newBalCost =
-                    Number(currentBalance.trnBalcst) -
-                    Number(original.trnAmt) +
-                    Number(item.docAmt);
-
-                  console.log(`🔍 Balance calculation:`, {
-                    currentQty: currentBalance.trnBalqty,
-                    currentCost: currentBalance.trnBalcst,
-                    originalQty: original.trnQty,
-                    originalCost: original.trnAmt,
-                    newQty: item.docQty,
-                    newCost: item.docAmt,
-                    newBalQty: newBalQty,
-                    newBalCost: newBalCost,
-                  });
-                } else {
-                  console.log(
-                    `🔍 No original Stktrns found, using current balance + new values`,
-                  );
-                  newBalQty =
-                    Number(currentBalance.trnBalqty) + Number(item.docQty);
-                  newBalCost =
-                    Number(currentBalance.trnBalcst) + Number(item.docAmt);
-                }
-
-                itemBatchCost = (item.batchCost || item.docPrice).toString();
-              } else {
-                console.log(
-                  `🔍 No ItemOnQties records found for item ${item.itemcode}`,
-                );
-                // Fallback: use new values directly
-                newBalQty = Number(item.docQty);
-                newBalCost = Number(item.docAmt);
-                itemBatchCost = item.batchCost;
+              const balanceRows = await apiService.get(
+                `Itemonqties?filter=${encodeURIComponent(
+                  JSON.stringify({
+                    where: {
+                      and: [
+                        { itemcode: `${item.itemcode}0000` },
+                        { uom: item.docUom },
+                        { sitecode: stockHdrs.fstoreNo },
+                      ],
+                    },
+                  }),
+                )}`,
+              );
+              if (balanceRows?.length) {
+                newBalQty = Number(balanceRows[0].trnBalqty) + signed.trnQty;
+                newBalCost = Number(balanceRows[0].trnBalcst) + signed.trnAmt;
+                itemBatchCost = item.batchCost || item.docPrice;
               }
             } catch (error) {
               console.error(
                 `Error fetching Itemonqties for ${item.itemcode}:`,
                 error,
               );
-              // Fallback: use new values directly
-              newBalQty = Number(item.docQty);
-              newBalCost = Number(item.docAmt);
-              itemBatchCost = item.batchCost;
             }
-
-            if (originalStktrn && originalStktrn.length > 0) {
-              console.log(
-                `🔄 Found existing Stktrns for item ${item.itemcode}, updating...`,
-              );
-
-              // Update existing Stktrns record with corrected balance calculations
-              const stktrnsUpdate = {
-                trnQty: item.docQty, // New quantity
-                trnAmt: item.docAmt, // New amount
-                trnCost: item.docAmt, // New cost
-                trnBalqty: newBalQty, // ✅ Corrected balance quantity
-                trnBalcst: newBalCost, // ✅ Corrected balance cost
-              };
-
-              const whereClause = {
-                trnDocno: docNo,
-                storeNo: stockHdrs.fstoreNo, // Source store
-                itemcode: item.itemcode + "0000",
-              };
-
-              await apiService.post(
-                `Stktrns/update?where=${encodeURIComponent(
-                  JSON.stringify(whereClause),
-                )}`,
-                stktrnsUpdate,
-              );
-
-              console.log(
-                `Updated Stktrns for item: ${item.itemcode} with corrected balances`,
-              );
-            } else {
-              console.log(
-                `🆕 No existing Stktrns found for item ${item.itemcode}, creating new...`,
-              );
 
               // Insert new Stktrns record if doesn't exist
               const today = new Date();
@@ -3749,11 +3702,11 @@ function AddGto({ docData }) {
                 trnType: "TFRT",
                 trnDbQty: null,
                 trnCrQty: null,
-                trnQty: item.docQty,
-                trnBalqty: newBalQty, // ✅ Corrected balance quantity
-                trnBalcst: newBalCost, // ✅ Corrected balance cost
-                trnAmt: item.docAmt,
-                trnCost: item.docAmt,
+                trnQty: signed.trnQty,
+                trnBalqty: newBalQty,
+                trnBalcst: newBalCost,
+                trnAmt: signed.trnAmt,
+                trnCost: signed.trnCost,
                 trnRef: null,
                 hqUpdate: false,
                 lineNo: item.docLineno,
@@ -3789,7 +3742,6 @@ function AddGto({ docData }) {
               console.log(
                 `Inserted new Stktrns for item: ${item.itemcode} with corrected balances`,
               );
-            }
 
             // ItemBatches update will be handled separately in editPostedItemBatches function
           } catch (error) {
@@ -6236,9 +6188,10 @@ function AddGto({ docData }) {
               />
               <Button
                 disabled={
-                  stockHdrs.docStatus === 7 ||
                   isVoidDocStatus(stockHdrs.docStatus) ||
-                  saveLoading
+                  saveLoading ||
+                  (isPostedDoc &&
+                    userDetails?.isSettingPostedChangePrice !== "True")
                 }
                 onClick={(e) => {
                   onSubmit(e, "save");
@@ -6262,9 +6215,8 @@ function AddGto({ docData }) {
                 className="cursor-pointer hover:bg-gray-200 transition-colors duration-150"
                 disabled={
                   isVoidDocStatus(stockHdrs.docStatus) ||
-                  (stockHdrs.docStatus === 7 &&
-                    userDetails?.isSettingPostedChangePrice !== "True") ||
-                  postLoading
+                  postLoading ||
+                  isPostedDoc
                 }
               >
                 {postLoading ? (

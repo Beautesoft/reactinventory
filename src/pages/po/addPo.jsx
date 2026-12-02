@@ -58,8 +58,10 @@ import {
   getConfigValue,
   resolveSiteName,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
+import { priceFieldError } from "@/utils/postedTransferPrice";
 import {
   enrichStockItemsWithDecimalFlag,
   validateQtyForItemOrToast,
@@ -250,11 +252,9 @@ const EditDialog = memo(
         errors.push(qtyValidationMessageForItem(editData));
       }
 
-      // Validate price if user has permission
       if (userDetails?.isSettingViewPrice === "True") {
-        if (!editData.podItemprice || editData.podItemprice <= 0) {
-          errors.push("Price must be greater than 0");
-        }
+        const priceError = priceFieldError(editData.podItemprice);
+        if (priceError) errors.push(priceError);
       }
 
       // Validate batch number if required
@@ -325,7 +325,7 @@ const EditDialog = memo(
                   value={editData?.podQty || ""}
                   onChange={(e) => onEditCart(e, "podQty")}
                   min="0"
-                  disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                  disabled={urlStatus == 7}
                 />
               </div>
               {userDetails?.isSettingViewPrice === "True" && (
@@ -334,7 +334,7 @@ const EditDialog = memo(
                 <Input
                     id="price"
                   type="number"
-                    value={editData?.podItemprice || ""}
+                    value={editData?.podItemprice ?? ""}
                     onChange={(e) => onEditCart(e, "podItemprice")}
                     min="0"
                     step="0.01"
@@ -350,7 +350,7 @@ const EditDialog = memo(
                   value={editData?.podFocqty || ""}
                   onChange={(e) => onEditCart(e, "podFocqty")}
                   min="0"
-                  disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                  disabled={urlStatus == 7}
                 />
               </div>
               <div className="space-y-2">
@@ -363,7 +363,7 @@ const EditDialog = memo(
                   min="0"
                   max="100"
                   step="0.01"
-                  disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                  disabled={urlStatus == 7}
                 />
               </div>
             </div>
@@ -386,7 +386,7 @@ const EditDialog = memo(
                           onEditCart({ target: { value: "" } }, "docBatchNo");
                         }
                       }}
-                      disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                      disabled={urlStatus == 7}
                     />
                     <Label htmlFor="useExistingBatch" className="text-sm">
                       Use existing batch
@@ -397,7 +397,7 @@ const EditDialog = memo(
                       <Select
                         value={selectedBatch?.value || ""}
                         onValueChange={handleExistingBatchChange}
-                        disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                        disabled={urlStatus == 7}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="Select existing batch" />
@@ -432,7 +432,7 @@ const EditDialog = memo(
                       placeholder="Enter new batch number"
                       className="w-full"
                       maxLength={20}
-                      disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                      disabled={urlStatus == 7}
                     />
                   )}
               </div>
@@ -467,10 +467,7 @@ const EditDialog = memo(
                 onChange={(e) => onEditCart(e, "itemRemark")}
                 placeholder="Enter remarks"
                 className="w-full"
-                disabled={
-                  urlStatus == 7 &&
-                  userDetails?.isSettingPostedChangePrice !== "True"
-                }
+                disabled={urlStatus == 7}
                 />
               </div>
 
@@ -774,9 +771,9 @@ function AddPO() {
       }
 
       if (items) {
-        const enrichedItems = (
-          await enrichStockItemsWithDecimalFlag(items)
-        ).map(roundStockLineMoney);
+        const enrichedItems = await attachDisplayLinkCodes(
+          (await enrichStockItemsWithDecimalFlag(items)).map(roundStockLineMoney),
+        );
         setCartData(enrichedItems);
       }
 
@@ -1821,7 +1818,7 @@ function AddPO() {
                             variant="outline"
                             size="sm"
                           onClick={() => removeFromCart(index)}
-                          disabled={urlStatus == 7 && userDetails?.isSettingPostedChangePrice !== "True"}
+                          disabled={urlStatus == 7}
                           >
                             <Trash2 className="w-4 h-4" />
                           </Button>

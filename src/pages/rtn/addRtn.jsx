@@ -63,9 +63,11 @@ import {
   resolveSiteName,
   formatOrdMemo4FromBatches,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
 import { pickItemBatch } from "@/utils/itemBatchMatch";
+import { priceFieldError, priceOnlyStockAmounts } from "@/utils/postedTransferPrice";
 import {
   enrichStockItemsWithDecimalFlag,
   validateQtyForItemOrToast,
@@ -452,9 +454,9 @@ const EditDialog = memo(
           errors.push(`Cannot return ${Number(editData.docQty)}. Only ${Number(editData.originalQty)} available in stock.`);
         }
         
-        // Only validate price if price viewing is enabled
-        if (userDetails?.isSettingViewPrice === "True" && (!editData?.docPrice || editData.docPrice <= 0)) {
-          errors.push("Price must be greater than 0");
+        if (userDetails?.isSettingViewPrice === "True") {
+          const priceError = priceFieldError(editData?.docPrice);
+          if (priceError) errors.push(priceError);
         }
       }
 
@@ -524,7 +526,7 @@ const EditDialog = memo(
                     id="price"
                     type="number"
                     min="0"
-                    value={editData?.docPrice || ""}
+                    value={editData?.docPrice ?? ""}
                     onChange={(e) => onEditCart(e, "docPrice")}
                     className="w-full"
                   />
@@ -541,6 +543,7 @@ const EditDialog = memo(
               onChange={(e) => onEditCart(e, "itemRemark")}
               placeholder="Enter remarks"
               className="w-full"
+              disabled={urlStatus == 7}
             />
           </div>
           <DialogFooter>
@@ -1353,9 +1356,11 @@ function AddRtn({ docData }) {
         })
       );
       
-      const enrichedItems = (
-        await enrichStockItemsWithDecimalFlag(reconstructedItems)
-      ).map(roundStockLineMoney);
+      const enrichedItems = await attachDisplayLinkCodes(
+        (await enrichStockItemsWithDecimalFlag(reconstructedItems)).map(
+          roundStockLineMoney,
+        ),
+      );
       setCartItems(enrichedItems);
       setCartData(enrichedItems);
       setLoading(false);
@@ -1610,10 +1615,12 @@ function AddRtn({ docData }) {
         return;
       }
       
-      // Only validate price if price viewing is enabled
-      if (userDetails?.isSettingViewPrice === "True" && !updatedEditData.docPrice) {
-        toast.error("Price is required");
-        return;
+      if (userDetails?.isSettingViewPrice === "True") {
+        const priceError = priceFieldError(updatedEditData.docPrice);
+        if (priceError) {
+          toast.error(priceError);
+          return;
+        }
       }
 
       console.log(updatedEditData, "updatedEditData");
@@ -3066,9 +3073,10 @@ function AddRtn({ docData }) {
   const editPostedStktrns = async (details, docNo) => {
     try {
       console.log("Editing posted Stktrns data:", details);
+      const grouped = groupCartItemsByItem(details);
 
       await Promise.all(
-        details.map(async (item) => {
+        grouped.map(async (item) => {
           try {
             // 1. Get the ORIGINAL Stktrns record (what was posted before)
             const originalStktrnFilter = {
@@ -3084,6 +3092,25 @@ function AddRtn({ docData }) {
             const originalStktrn = await apiService.get(
               `Stktrns?filter=${encodeURIComponent(JSON.stringify(originalStktrnFilter))}`
             );
+
+            if (originalStktrn?.length > 0) {
+              const amounts = priceOnlyStockAmounts(
+                originalStktrn[0],
+                item.docAmt,
+                1,
+              );
+              await apiService.post(
+                `Stktrns/update?where=${encodeURIComponent(
+                  JSON.stringify({
+                    trnDocno: docNo,
+                    storeNo: userDetails.siteCode,
+                    itemcode: item.itemcode + "0000",
+                  }),
+                )}`,
+                amounts,
+              );
+              return;
+            }
 
             // 2. Get CURRENT balance from ItemOnQties
             const currentBalanceFilter = {

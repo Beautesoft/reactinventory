@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import apiService from "@/services/apiService";
 
 export const buildFilterQuery = (pagination) => {
   console.log(pagination, "pagina");
@@ -846,7 +847,66 @@ export function buildLinkCodeLookup(stockRows = []) {
   return { byCodeAndUom, byCode };
 }
 
+function lineItemCode(item) {
+  return normalizeCatalogItemCode(
+    item?.itemcode ||
+      item?.stockCode ||
+      item?.podItemcode ||
+      item?.reqdItemcode,
+  );
+}
+
+/** One display link code per item. The reporting link wins when several exist. */
+export function pickDisplayLinkCode(linkRows = []) {
+  const byCode = new Map();
+  for (const row of linkRows) {
+    const code = normalizeCatalogItemCode(row?.itemCode);
+    const linkCode = String(row?.linkCode || "").trim();
+    if (!code || !linkCode) continue;
+    const existing = byCode.get(code);
+    if (!existing || row?.rptCodeStatus === true) byCode.set(code, linkCode);
+  }
+  return byCode;
+}
+
+/**
+ * Attach link codes for the lines on screen before the table renders.
+ * Display only: callers must not write linkCode onto the document.
+ */
+export async function attachDisplayLinkCodes(lines = []) {
+  const codes = [
+    ...new Set(
+      lines.flatMap((line) => {
+        const code = lineItemCode(line);
+        return code ? [code, `${code}0000`] : [];
+      }),
+    ),
+  ];
+  if (!codes.length) return lines;
+
+  let rows = [];
+  try {
+    const filter = { where: { itemCode: { inq: codes } } };
+    const res = await apiService.get(
+      `ItemLinks?filter=${encodeURIComponent(JSON.stringify(filter))}`,
+    );
+    rows = Array.isArray(res) ? res : [];
+  } catch (error) {
+    console.error("Failed to load link codes for selected items:", error);
+    return lines;
+  }
+
+  const byCode = pickDisplayLinkCode(rows);
+  return lines.map((line) => {
+    if (String(line?.linkCode || "").trim()) return line;
+    const linkCode = byCode.get(lineItemCode(line));
+    return linkCode ? { ...line, linkCode } : line;
+  });
+}
+
 export function lookupLinkCode(lookup, item) {
+  const direct = String(item?.linkCode || item?.LinkCode || "").trim();
+  if (direct) return direct;
   if (!lookup || !item) return "";
   const code = normalizeCatalogItemCode(
     item.itemcode ||

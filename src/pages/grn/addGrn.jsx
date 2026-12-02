@@ -49,6 +49,7 @@ import { batchExchangeMessage, logStktrnPost, writeInventoryLog } from "@/servic
 import apiService1 from "@/services/apiService1";
 import { applyNoBatchQtyChange, noBatchRowFilter, storedNoBatchExpiry } from "@/services/noBatchStock";
 import { claimControlNumber } from "@/utils/controlNo";
+import { priceFieldError, priceOnlyBalanceCost } from "@/utils/postedTransferPrice";
 import ReverseDocumentButton from "@/components/ReverseDocumentButton";
 
 import {
@@ -64,6 +65,7 @@ import {
   isVoidDocStatus,
   resolveSiteName,
   buildLinkCodeLookup,
+  attachDisplayLinkCodes,
   lookupLinkCode,
 } from "@/utils/utils";
 import { pickItemBatch, storedExpiryDay } from "@/utils/itemBatchMatch";
@@ -120,7 +122,6 @@ const calculateDefaultExpiryDate = () => {
   expiryDate.setDate(currentDate.getDate() + defaultDays);
   return expiryDate.toISOString().split("T")[0]; // Return in YYYY-MM-DD format
 };
-
 
 const EditDialog = memo(
   ({
@@ -277,8 +278,9 @@ const EditDialog = memo(
         ) {
           errors.push(qtyValidationMessageForItem(editData));
         }
-        if (!editData?.docPrice || editData.docPrice <= 0) {
-          errors.push("Price must be greater than 0");
+        const priceError = priceFieldError(editData?.docPrice);
+        if (priceError) {
+          errors.push(priceError);
         }
       }
 
@@ -382,7 +384,7 @@ const EditDialog = memo(
                       id="price"
                       type="number"
                       min="0"
-                      value={editData?.docPrice || ""}
+                      value={editData?.docPrice ?? ""}
                       isBatchEdit
                       onChange={(e) => onEditCart(e, "docPrice")}
                       className="w-full"
@@ -514,10 +516,7 @@ const EditDialog = memo(
                 onChange={(e) => onEditCart(e, "itemRemark")}
                 placeholder="Enter remarks"
                 className="w-full"
-                disabled={
-                  urlStatus == 7 &&
-                  userDetails?.isSettingPostedChangePrice !== "True"
-                }
+                disabled={urlStatus == 7}
               />
             </div>
           </div>
@@ -1401,8 +1400,9 @@ function AddGrn({ docData }) {
         );
       }
 
-      setCartItems(enrichedItems);
-      setCartData(enrichedItems);
+      const linesWithLinks = await attachDisplayLinkCodes(enrichedItems);
+      setCartItems(linesWithLinks);
+      setCartData(linesWithLinks);
       setLoading(false);
     } catch (err) {
       console.error("Error fetching stock header details:", err);
@@ -1652,8 +1652,13 @@ function AddGrn({ docData }) {
 
   const handleEditSubmit = useCallback(
     (updatedEditData) => {
-      if (!updatedEditData.docQty || !updatedEditData.docPrice) {
-        toast.error("Quantity and Price are required");
+      if (!updatedEditData.docQty) {
+        toast.error("Quantity is required");
+        return;
+      }
+      const priceError = priceFieldError(updatedEditData.docPrice);
+      if (priceError) {
+        toast.error(priceError);
         return;
       }
 
@@ -2281,145 +2286,63 @@ function AddGrn({ docData }) {
   const editPostedStktrns = async (details, docNo) => {
     try {
       console.log("Editing posted Stktrns data:", details);
+      // Same item and UOM share one stock row. A price edit updates that
+      // combined amount once and leaves both quantity fields unchanged.
+      const grouped = groupCartItemsByItem(details);
 
       await Promise.all(
-        details.map(async (item) => {
+        grouped.map(async (item) => {
           try {
-            // 1. Get the ORIGINAL Stktrns record (what was posted before)
-            const originalStktrnFilter = {
-              where: {
-                and: [
-                  { trnDocno: docNo },
-                  { storeNo: userDetails.siteCode },
-                  { itemcode: item.itemcode + "0000" },
-                ],
-              },
-            };
-
-            const originalStktrn = await apiService.get(
+            const itemcode = `${item.itemcode}0000`;
+            const originalRows = await apiService.get(
               `Stktrns?filter=${encodeURIComponent(
-                JSON.stringify(originalStktrnFilter)
+                JSON.stringify({
+                  where: {
+                    and: [
+                      { trnDocno: docNo },
+                      { storeNo: userDetails.siteCode },
+                      { itemcode },
+                    ],
+                  },
+                })
               )}`
             );
 
-            // 2. Get CURRENT balance from ItemOnQties
-            const currentBalanceFilter = {
-              where: {
-                and: [
-                  { itemcode: item.itemcode + "0000" },
-                  { uom: item.docUom },
-                  { sitecode: userDetails.siteCode },
-                ],
-              },
-            };
+            const newAmt = roundMoney(item.docAmt);
 
-            console.log(`🔍 ItemOnQties filter:`, currentBalanceFilter);
-
-            let newBalQty, newBalCost, itemBatchCost;
-
-            try {
-              const url = `Itemonqties?filter=${encodeURIComponent(
-                JSON.stringify(currentBalanceFilter)
-              )}`;
-              console.log(`🔍 ItemOnQties URL:`, url);
-
-              const resp = await apiService.get(url);
-              console.log(`🔍 ItemOnQties response:`, resp);
-
-              if (resp && resp.length > 0) {
-                const currentBalance = resp[0];
-                console.log(`🔍 Current balance found:`, currentBalance);
-
-                if (originalStktrn && originalStktrn.length > 0) {
-                  const original = originalStktrn[0];
-                  console.log(`🔍 Original Stktrns found:`, original);
-
-                  // 3. Calculate NEW balance: Current - Original + New
-                  // This is the key difference from regular posting!
-                  newBalQty =
-                    Number(currentBalance.trnBalqty) -
-                    Number(original.trnQty) +
-                    Number(item.docQty);
-                  newBalCost =
-                    Number(currentBalance.trnBalcst) -
-                    Number(original.trnAmt) +
-                    Number(item.docAmt);
-
-                  console.log(`🔍 Balance calculation:`, {
-                    currentQty: currentBalance.trnBalqty,
-                    currentCost: currentBalance.trnBalcst,
-                    originalQty: original.trnQty,
-                    originalCost: original.trnAmt,
-                    newQty: item.docQty,
-                    newCost: item.docAmt,
-                    newBalQty: newBalQty,
-                    newBalCost: newBalCost,
-                  });
-                } else {
-                  console.log(
-                    `🔍 No original Stktrns found, using current balance + new values`
-                  );
-                  newBalQty =
-                    Number(currentBalance.trnBalqty) + Number(item.docQty);
-                  newBalCost =
-                    Number(currentBalance.trnBalcst) + Number(item.docAmt);
-                }
-
-                itemBatchCost = (item.Cost || item.docPrice).toString();
-              } else {
-                console.log(
-                  `🔍 No ItemOnQties records found for item ${item.itemcode}`
-                );
-                // Fallback: use new values directly
-                newBalQty = Number(item.docQty);
-                newBalCost = Number(item.docAmt);
-                itemBatchCost = item.Cost;
-              }
-            } catch (error) {
-              console.error(
-                `Error fetching Itemonqties for ${item.itemcode}:`,
-                error
+            if (originalRows?.length > 0) {
+              const original = originalRows[0];
+              const trnBalcst = priceOnlyBalanceCost(
+                original.trnBalcst,
+                original.trnAmt,
+                newAmt
               );
-              // Fallback: use new values directly
-              newBalQty = Number(item.docQty);
-              newBalCost = Number(item.docAmt);
-              itemBatchCost = item.Cost;
-            }
-
-            if (originalStktrn && originalStktrn.length > 0) {
-              console.log(
-                `🔄 Found existing Stktrns for item ${item.itemcode}, updating...`
-              );
-
-              // Update existing Stktrns record with corrected balance calculations
-              const stktrnsUpdate = {
-                trnQty: item.docQty, // New quantity
-                trnAmt: item.docAmt, // New amount
-                trnCost: item.docAmt, // New cost
-                trnBalqty: newBalQty, // ✅ Corrected balance quantity
-                trnBalcst: newBalCost, // ✅ Corrected balance cost
-              };
-
-              const whereClause = {
-                trnDocno: docNo,
-                storeNo: userDetails.siteCode,
-                itemcode: item.itemcode + "0000",
-              };
-
               await apiService.post(
                 `Stktrns/update?where=${encodeURIComponent(
-                  JSON.stringify(whereClause)
+                  JSON.stringify({
+                    trnDocno: docNo,
+                    storeNo: userDetails.siteCode,
+                    itemcode,
+                  })
                 )}`,
-                stktrnsUpdate
+                {
+                  trnAmt: newAmt,
+                  trnCost: newAmt,
+                  trnBalcst,
+                }
               );
+              console.log(
+                `Updated Stktrns price for ${item.itemcode}: amt ${newAmt}, balcst ${trnBalcst}`
+              );
+              return;
+            }
 
-              console.log(
-                `Updated Stktrns for item: ${item.itemcode} with corrected balances`
-              );
-            } else {
-              console.log(
-                `🆕 No existing Stktrns found for item ${item.itemcode}, creating new...`
-              );
+            console.log(
+              `🆕 No existing Stktrns found for item ${item.itemcode}, creating new...`
+            );
+            const newBalQty = Number(item.docQty);
+            const newBalCost = newAmt;
+            const itemBatchCost = item.batchCost || item.docPrice;
 
               // Insert new Stktrns record if doesn't exist
               const today = new Date();
@@ -2483,7 +2406,6 @@ function AddGrn({ docData }) {
               console.log(
                 `Inserted new Stktrns for item: ${item.itemcode} with corrected balances`
               );
-            }
 
             // ItemBatches update will be handled separately in editPostedItemBatches function
           } catch (error) {
