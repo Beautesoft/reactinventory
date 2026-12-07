@@ -30,8 +30,8 @@ window.APP_CONFIG = {
 
 
 
-    API_BASE_URL: "https://zenthtrain.beautecloud.com/lb/api",
-    // API_BASE_URL: "https://spahaven.beautecloud.com/lb/api",
+    // API_BASE_URL: "https://zenthtrain.beautecloud.com/lb/api",
+    API_BASE_URL: "https://spahaven.beautecloud.com/lb/api",
 
     // API_BASE_URL: "https://zenth.beautecloud.com/lb/api",
 
@@ -57,8 +57,8 @@ window.APP_CONFIG = {
     //  API_BE_BASE_URL: "https://tnctrain.beautecloud.com/be",
 
     // API_BE_BASE_URL: "https://hairdreams.beautecloud.com/be/api",
-    API_BE_BASE_URL: "https://zenthtrain.beautecloud.com/be",
-    // API_BE_BASE_URL: "https://spahaven.beautecloud.com/be",
+    // API_BE_BASE_URL: "https://zenthtrain.beautecloud.com/be",
+    API_BE_BASE_URL: "https://spahaven.beautecloud.com/be",
 
 
     // API_BE_BASE_URL: "https://zenth.beautecloud.com/be",

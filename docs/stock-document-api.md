@@ -2,27 +2,32 @@
 
 `POST /api/StockDocuments`
 
-One remote method. One database transaction on every write. Commit only when the operation finishes. Any error rolls back the number, header, lines, and stock.
+One method. One transaction. Commit at the end. Any error rolls back the number, header, lines, and stock.
 
-Write the tables through the models. Do not call these over HTTP: `StkMovdocHdrs`, `StkMovdocDtls`, `ControlNos/updatecontrol`, `ItemBatches/updateqty`, `Stktrns`, `Stktrnbatches`.
+This method replaces those separate HTTP writes: `StkMovdocHdrs`, `StkMovdocDtls`, `ControlNos/updatecontrol`, `ItemBatches/updateqty`, `Stktrns`, and `Stktrnbatches`. Write the same tables through the models. Do not call those HTTP routes.
 
-After commit, the screen sends mail and `SaveOutItemBatchSno`.
-
-Not this method: print, reports, Stock Balance, Purchase Requisition, Purchase Order, Item Master, Settings, editing a posted document, deleting an Open document.
+Reads use the existing GET calls. Purchase Requisition and Purchase Order are not this call.
 
 ## Operations
 
-| `operation` | Accept | Write | Status |
+| `operation` | Accept | Write | Result |
 |---|---|---|---|
-| `SAVE` | new or Open `0` | number, header, lines | `0`. No stock |
+| `SAVE` | new or Open `0` | number, header, lines | status `0`. No stock |
 | `POST` | new or Open `0` | number, header, lines, stock | posted status in the menu table |
-| `VOID` | Posted | opposite stock rows | `4` |
+| `AMEND` | Posted | price, amount, remark | status stays Posted. Stock quantity unchanged |
+| `VOID` | Posted, or Open with `Stktrn` rows | opposite stock rows | status `4` |
+| `DELETE` | Open `0` with no `Stktrn` | delete the lines, then the header | document is gone. No stock change |
 
-- `SAVE` of Posted or Void: reject.
+Posted means status `7`, or `1` for Stock Take.
+
+- `SAVE` of Posted or Void: reject. Use `AMEND` for a Posted document.
 - `POST` of Posted: return the existing movements. Do not add quantity.
+- `AMEND` of Open or Void: reject.
 - `VOID` of Void: return success. Write nothing.
-- `VOID` of Open: reject.
-- `VOID` body: `docNo` and `operation` only.
+- `VOID` of Open with no `Stktrn` rows: reject. Use `DELETE`.
+- `DELETE` of Posted or Void: reject. Use `VOID` for a Posted document.
+- `DELETE` of an Open document that already has `Stktrn` rows: reject. Use `VOID`.
+- `VOID`, `DELETE`: body is `docNo` and `operation` only. The document number is not reused.
 
 ## Menus
 
@@ -36,12 +41,12 @@ Not this method: print, reports, Stock Balance, Purchase Requisition, Purchase O
 | Stock Usage Memo | Stock Usage Memo | `SUM` | `SUM` | `SUM` | `SUM` | `7` | minus |
 | Stock Take | Stock Take | `TKE` | `TKE` | `TKE` | `TKE` | `1` | counted − system. `0` allowed. No Adjustment document |
 
-- PR-linked Goods Transfer In: destination only when HQ is already dispatched (`skipHqOnPost`). Both stores when it is not. Still requires `autoPost`.
-- Transfer From / To store may differ from the login site.
+- Transfer In from a Purchase Requisition: destination only if HQ stock was already moved. Otherwise both stores. Still requires `autoPost`.
+- From / To store may differ from the login site.
 
 ## Payload
 
-`docNo` is null on create. Send the returned `docNo` on the next Save or Post.
+`docNo` is null on create. Send the returned `docNo` on the next call.
 
 ```json
 {
@@ -63,6 +68,7 @@ Not this method: print, reports, Stock Balance, Purchase Requisition, Purchase O
       "qty": 195,
       "price": 0,
       "amount": 0,
+      "itemBatchCost": 0,
       "batches": [{ "batchNo": "", "qty": 195, "batchCost": 0, "expDate": null }]
     }
   ]
@@ -93,40 +99,85 @@ Line columns: `itemcode`, `itemdesc`, `docUom`, `docQty`, `docPrice`, `docAmt`, 
 
 ## Stock (Post only)
 
-`Stktrn` is the record of what this document did. `ItemBatches` is the stock on hand now. When the post moves stock, write both after the header and lines, in the same transaction. Set the posted status last, then commit.
+Write `Stktrn` and `ItemBatches` after the header and lines, and only when this post moves stock. Set the posted status last.
 
-**Stktrn — the movement record.** One new row per item, per store, per unit. It says what this document changed. Leave that row's quantity as posted.
+### A Goods Receive Note
 
-- Plus adds. Minus removes.
-- Store the item code with `0000` on the end.
-- `storeNo` is the store whose stock changes. Fill from-store and to-store on a transfer only.
-- Store the amount twice, in amount and cost, with the same sign as the quantity.
-- Stock Take: amount is the absolute variance times price. A zero variance still gets a row.
-- Stock left after this row = the previous stock left for that item, store, and unit, plus this quantity. Use the figure written earlier in this same call.
-- A movement dated before rows that are already saved: redo only the "stock left" figure on those later rows.
-- Several lines with the same item, store, and unit become one row. Add their batch quantities.
-- Adjustment only: a plus also fills the debit quantity, a minus fills the credit quantity, both as a positive number. Every other menu leaves those two empty.
-- A transfer writes two rows, with opposite quantities. Transfer Out always writes the source row, and the destination row only when auto-post is on. Transfer In writes both rows only when auto-post is on.
-- This document already has movement rows: return them. Do not add the quantity again.
+One line. Item `11700078`, store `ZEHQ`, unit `PCS` (`Item_UOM`), price `2.00`. The shelf (`ItemBatches`) already has `10`. This post receives `4`.
 
-**ItemBatches — the stock on hand now.** One row per item, per store, per unit, per batch. Post adds or subtracts the quantity. This is the current stock, not a history of the document.
+**`Stktrn` is one row for this item, at this store, in this unit.** Leave `TRN_QTY` as written. A later document inserts its own row.
 
-- Store the item code with no `0000`.
-- No batch number means `""`. Never null. Still update that blank row.
-- Batch is on: add or subtract each batch on its own. A batch that already exists: change the quantity only. A new batch: also store its cost and expiry. Removing stock from a batch that does not exist: roll back.
-- The batch quantities on a line must add up to the line quantity.
+- **Item code (`ITEMCODE`).** Add `0000` to the item code. `11700078` is saved as `117000780000`.
+- **Store (`STORE_NO`).** The Goods Receive Note writes `ZEHQ`. Leave `FSTORE_NO` and `TSTORE_NO` empty.
+- **Quantity (`TRN_QTY`).** A plus quantity adds stock, and a minus quantity removes it. This Goods Receive Note is `+4`.
+- **Amount and cost (`TRN_AMT`, `TRN_COST`).** Write the same number in both columns, with the same sign as the quantity. `+4` at 2.00 is `+8` and `+8`.
+- **Stock left (`TRN_BALQTY`).** This is the balance after this row. Find the newest older `Stktrn` for the same item, store, and unit, ordered by `TRN_DATE`, then `POST_TIME`, then `ID`. If none exists, start at `0`, then add this quantity. The older row shows `10`, so this row writes `14`.
+- **Cost left (`TRN_BALCST`).** Use the same lookup for money. Older cost left `20` plus this amount `+8` writes `28`.
+- **Direction (`Stock_In`).** Write `1` when the quantity is plus, and `0` when it is minus. This Goods Receive Note is `1`.
+- **Type and batch cost.** `TRN_TYPE` and `Mov_type` come from the menu table. This Goods Receive Note is `GRN` and `GRN`. `Item_Batch_Cost` is the line's `itemBatchCost`. `HQ_UPDATE` is `0`.
+- **When this call is saved.** `TRN_POST` is the date, `2026-12-03`. `POST_TIME` is the clock with no colon, so 16:18:05 is `161805`.
+- **Debit and credit (`TRN_DB_QTY`, `TRN_CR_QTY`).** Leave both empty.
 
-**Stktrnbatches — how one movement was split by batch.** Write it only when batch is on. One row per batch, tied to that movement row. A blank batch is stored as `No Batch`, and the movement's batch label is those names separated by commas. When batch is off, write no split rows and leave the movement's batch label empty.
+### ItemBatches
 
-Not enough stock where the quantity is being removed: roll back the whole call. Do not write `Itemonqties`. The other movement columns stay as in `docs/applyqty.md`.
+The shelf (`ItemBatches`) goes from `10` to `14`. Keep one row for this item, store, unit, and batch. Add `4` to `QTY`. This row is not a `Stktrn` row.
+
+- **Item code (`ITEM_CODE`).** Store `11700078` with no `0000`. The store column is `SITE_CODE`.
+- Find the row by `ITEM_CODE`, `SITE_CODE`, `UOM`, and `BATCH_NO`. A blank batch is `BATCH_NO` `""`, never null. Still update that row. `BATCH_NO` `A01` already there: change `QTY` only. No row for that `BATCH_NO`: insert it and also save `BATCH_COST` and `EXP_DATE`. A new batch number is typed on a Goods Receive Note only. A minus quantity with no row for that `BATCH_NO`: roll back the whole call. The batch quantities on a line must add up to the line quantity.
+
+### Stktrnbatches
+
+`Stktrnbatches` says how that one `Stktrn` row was split. Write one row per batch, pointing at the `Stktrn` row. Store a blank batch as `No Batch`, and write those names, separated by commas, into `Stktrn.Item_Batch`. When the line has no batch, write no `Stktrnbatches` rows and leave `Stktrn.Item_Batch` empty.
+
+The headings below are the cases that differ from this Goods Receive Note.
+
+### Several lines of the same item
+
+Same item, same store, and same unit become one `Stktrn` row. Two lines of `11700078` at `ZEHQ` in `PCS`, quantities 4 and 1, become one row of `5`. Add their batch quantities into that row. Stock left is `10 + 5 = 15`. If this call already wrote a row for the same item, store, and unit, start from that row's stock left.
+
+### A transfer
+
+Moving 4 from `ZEHQ` to `TS01` writes two `Stktrn` rows, because the stores differ. `ZEHQ` is `-4`. `TS01` is `+4`. Both rows store `FSTORE_NO` `ZEHQ` and `TSTORE_NO` `TS01`. Amount and cost follow the quantity, so the `ZEHQ` row is `-8` and `-8`, and the `TS01` row is `+8` and `+8`. `Stock_In` is `0` on the minus row and `1` on the plus row.
+
+### Stock Take
+
+The quantity is counted minus the system quantity. The amount is that difference times the price, ignoring the minus sign. Counted 8 and system 10: `TRN_QTY` is `-2` and `TRN_AMT` is `4`. Counted 10 and system 10: `TRN_QTY` is `0`, and a `Stktrn` row is still written. Leave `Stock_In` empty. The shelf (`ItemBatches`) quantity does not change. If a counted batch has no shelf (`ItemBatches`) row and the counted quantity is not zero, create that row.
+
+### Stock Adjustment
+
+`TRN_DB_QTY` and `TRN_CR_QTY` are filled only on a stock adjustment, and both are written as a positive number. An adjustment of `+4` writes debit `4` and quantity `+4`. An adjustment of `-4` writes credit `4` and quantity `-4`.
+
+### Backdated transaction
+
+Use this when the document date is earlier than `Stktrn` rows already saved for the same item, store, and unit. Insert this document in that date order.
+
+- Leave each later row's `TRN_QTY`, `TRN_DB_QTY`, and `TRN_CR_QTY` as they are. Those say what that later document did.
+- Rewrite only `TRN_BALQTY` on each later row. The new stock left is the balance just written plus that row's own `TRN_QTY`.
+- Add this document's quantity to `ItemBatches` once. Do not add it again for each later row. If no row is later, skip this.
+
+Example. Item `11700078` at `ZEHQ` already has 1 Dec `+10` (stock left `10`) and 3 Dec `-4` (stock left `6`). The shelf (`ItemBatches`) has `6`. Post a Goods Receive Note dated 2 Dec for `+5`. The 3 Dec row stays `-4`. Its stock left changes from `6` to `11`, because `15 + (-4) = 11`. The shelf (`ItemBatches`) goes from `6` to `11` once.
+
+### Not enough stock
+
+If there is not enough stock to remove, roll back the whole call. Do not write `Itemonqties`. It is a view of the latest `TRN_BALQTY`.
 
 ## Void
 
-- Read `Stktrn` for `docNo` where `trnRef` is not `VOID`. No movement rows: set status `4` only.
-- Insert the opposite `Stktrn` (`trnQty`, `trnAmt`, `trnCost` negated, `trnRef` = `VOID`), the opposite `Stktrnbatches`, and the opposite `ItemBatches` qty. Keep the original rows.
+- For each `Stktrn` whose `trnRef` is not `VOID`: insert the opposite quantity, amount, and cost, with `trnRef` `VOID`. Opposite batch rows. Opposite stock on hand. Keep the original rows.
+- No movement rows: set status `4` only.
 - On-hand would go below zero: roll back.
-- Set `docStatus` `4` last.
-- One document per call.
+- Status `4` last. One document per call.
+
+## Amend
+
+Posted only. Same transaction.
+
+- Header: reference, remark, attention, address.
+- Existing lines: price, amount, remark. Amount = `qty × price`. Header amount = the sum.
+- A movement row gets the new amount and cost. Quantity unchanged. No movement rows: header and lines only.
+- Do not change quantity, stores, batches, or stock on hand. Do not add or remove a line.
+- Status, post date, document number, and creator stay.
+- A quantity or store change: reject. Void, then post a new document.
 
 ## Response
 
@@ -138,10 +189,10 @@ Not enough stock where the quantity is being removed: roll back the whole call. 
 
 | HTTP | When |
 |---|---|
-| 400 | Missing document, no lines, bad qty, batch qty does not sum to the line |
-| 409 | Save of Posted or Void, Void of Open, number taken |
-| 422 | Not enough stock |
-| 500 | Rollback. No header left |
+| 400 | The body is not valid. |
+| 409 | This operation does not apply to the document, or the number was taken. |
+| 422 | Not enough stock. |
+| 500 | Rolled back. No new document is left. An existing document stays as it was. |
 
 ## Checks
 
@@ -154,5 +205,11 @@ Not enough stock where the quantity is being removed: roll back the whole call. 
 7. Transfer In, `autoPost` false: status `7`, no `Stktrn`.
 8. Stock Take: status `1`, no Adjustment.
 9. Void: opposite rows, `trnRef` `VOID`, status `4`.
-10. Void fails midway: no opposite rows, status still Posted.
+10. Void fails midway: no opposite rows. Status stays as it was.
 11. Void again: no further quantity change.
+12. Delete an Open document with no `Stktrn`: header and lines are gone. Stock is unchanged.
+13. Delete fails: the document is still there.
+14. Delete a Posted document: rejected.
+15. Amend: price, amount, and remark change. Status stays Posted. Quantity and stock on hand do not.
+16. Amend that changes quantity or store: rejected.
+17. Void an Open document that has `Stktrn` rows: opposite rows, status `4`.
