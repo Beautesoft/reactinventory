@@ -74,6 +74,10 @@ import {
   matchesStockLine,
 } from "@/utils/uomDecimalQty";
 import QtyInput from "@/components/QtyInput";
+import {
+  clampAdjustmentBatchEntry,
+  selectPositiveAdjustmentBatches,
+} from "@/pages/adj/positiveAdjustmentBatch";
 import { useParams } from "react-router-dom";
 import { useSearchParams } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
@@ -135,11 +139,12 @@ const BatchSelectionDialog = memo(
     }, [showBatchDialog]);
 
     // Calculate total selected quantity (including No Batch)
+    const entryNumber = (value) => Number(value) || 0;
     const totalSelectedQty =
       selectedBatches.reduce(
-        (sum, batch) => sum + (batchQuantities[batch.batchNo] || 0),
+        (sum, batch) => sum + entryNumber(batchQuantities[batch.batchNo]),
         0
-      ) + (noBatchSelected ? noBatchQuantity : 0);
+      ) + (noBatchSelected ? entryNumber(noBatchQuantity) : 0);
     const remainingQty = Math.abs(transferQty) - totalSelectedQty; // Use absolute value for adjustments
 
     const handleBatchSelection = (batch, isSelected) => {
@@ -165,28 +170,22 @@ const BatchSelectionDialog = memo(
     const handleQuantityChange = (batchNo, quantity) => {
       const batch = batchBreakdown.find((b) => b.batchNo === batchNo);
       if (!batch) return;
-      
-      // Calculate current total selected quantity (excluding this batch)
-      const currentTotal = selectedBatches.reduce(
-        (sum, b) => sum + (batchQuantities[b.batchNo] || 0),
-        0
-      ) + (noBatchSelected ? noBatchQuantity : 0);
-      
-      // Calculate remaining quantity available for this batch
-      const remainingForThisBatch = transferQty - currentTotal + (batchQuantities[batchNo] || 0);
-      
-      // For adjustments, allow negative quantities
-      if (transferQty < 0) {
-        // For negative adjustments, allow quantity between remaining and 0
-        const minQty = Math.min(remainingForThisBatch, 0);
-        const validQty = Math.max(minQty, quantity);
-        setBatchQuantities((prev) => ({ ...prev, [batchNo]: validQty }));
-      } else {
-        // For positive adjustments, allow quantity between 0 and remaining
-        const maxQty = Math.max(0, remainingForThisBatch);
-        const validQty = Math.max(0, Math.min(quantity, maxQty));
-        setBatchQuantities((prev) => ({ ...prev, [batchNo]: validQty }));
-      }
+
+      const currentTotal =
+        selectedBatches.reduce(
+          (sum, b) => sum + entryNumber(batchQuantities[b.batchNo]),
+          0
+        ) + (noBatchSelected ? entryNumber(noBatchQuantity) : 0);
+      const remainingForThisBatch =
+        Number(transferQty) - currentTotal + entryNumber(batchQuantities[batchNo]);
+
+      setBatchQuantities((prev) => ({
+        ...prev,
+        [batchNo]: clampAdjustmentBatchEntry(quantity, {
+          transferQty,
+          remaining: remainingForThisBatch,
+        }),
+      }));
     };
 
     const handleNoBatchSelection = (isSelected) => {
@@ -200,27 +199,18 @@ const BatchSelectionDialog = memo(
     };
 
     const handleNoBatchQuantityChange = (quantity) => {
-      // Calculate current total selected quantity (excluding current No Batch quantity)
       const currentTotal = selectedBatches.reduce(
-        (sum, b) => sum + (batchQuantities[b.batchNo] || 0),
+        (sum, b) => sum + entryNumber(batchQuantities[b.batchNo]),
         0
       );
-      
-      // Calculate remaining quantity available for No Batch
-      const remainingForNoBatch = transferQty - currentTotal;
-      
-      // For adjustments, allow negative quantities
-      if (transferQty < 0) {
-        // For negative adjustments, allow quantity between remaining and 0
-        const minQty = Math.min(remainingForNoBatch, 0);
-        const validQty = Math.max(minQty, quantity);
-        setNoBatchQuantity(validQty);
-      } else {
-        // For positive adjustments, allow quantity between 0 and remaining
-        const maxQty = Math.max(0, remainingForNoBatch);
-        const validQty = Math.max(0, Math.min(quantity, maxQty));
-        setNoBatchQuantity(validQty);
-      }
+      const remainingForNoBatch = Number(transferQty) - currentTotal;
+
+      setNoBatchQuantity(
+        clampAdjustmentBatchEntry(quantity, {
+          transferQty,
+          remaining: remainingForNoBatch,
+        })
+      );
     };
 
     const handleSubmit = () => {
@@ -238,7 +228,7 @@ const BatchSelectionDialog = memo(
 
       // Filter out batches with 0 quantity
       const batchesWithQuantity = selectedBatches.filter(
-        (batch) => (batchQuantities[batch.batchNo] || 0) !== 0
+        (batch) => entryNumber(batchQuantities[batch.batchNo]) !== 0
       );
 
       // Create combined batch data
@@ -249,14 +239,17 @@ const BatchSelectionDialog = memo(
           .filter(Boolean)
           .join(", "),
         availableQty: batchesWithQuantity.reduce(
-          (sum, batch) => sum + (batchQuantities[batch.batchNo] || 0),
+          (sum, batch) => sum + entryNumber(batchQuantities[batch.batchNo]),
           0
         ),
-        noBatchQty: (noBatchSelected && noBatchQuantity !== 0) ? noBatchQuantity : 0,
+        noBatchQty:
+          noBatchSelected && entryNumber(noBatchQuantity) !== 0
+            ? entryNumber(noBatchQuantity)
+            : 0,
         selectedBatches: batchesWithQuantity.map((batch) => ({
           batchNo: batch.batchNo,
           expDate: batch.expDate,
-          quantity: batchQuantities[batch.batchNo],
+          quantity: entryNumber(batchQuantities[batch.batchNo]),
         })),
       };
 console.log(combinedBatchData,'combinedBatchData');
@@ -334,13 +327,15 @@ console.log(combinedBatchData,'combinedBatchData');
                         const isSelected = selectedBatches.some(
                           (b) => b.batchNo === batch.batchNo
                         );
-                        const selectedQty = batchQuantities[batch.batchNo] || 0;
-                        // Calculate remaining quantity available for this batch
+                        const selectedQty = batchQuantities[batch.batchNo] ?? "";
                         const currentTotal = selectedBatches.reduce(
-                          (sum, b) => sum + (batchQuantities[b.batchNo] || 0),
+                          (sum, b) => sum + entryNumber(batchQuantities[b.batchNo]),
                           0
-                        ) + (noBatchSelected ? noBatchQuantity : 0);
-                        const remainingForThisBatch = Math.abs(transferQty) - currentTotal + selectedQty;
+                        ) + (noBatchSelected ? entryNumber(noBatchQuantity) : 0);
+                        const remainingForThisBatch =
+                          Math.abs(Number(transferQty)) -
+                          currentTotal +
+                          entryNumber(selectedQty);
                         const maxSelectableQty = Math.max(0, remainingForThisBatch);
 
                         return (
@@ -401,9 +396,7 @@ console.log(combinedBatchData,'combinedBatchData');
                                     max={transferQty > 0 ? Math.abs(transferQty) : 0}
                                     value={noBatchQuantity}
                                     onChange={(e) =>
-                                      handleNoBatchQuantityChange(
-                                        Number(e.target.value)
-                                      )
+                                      handleNoBatchQuantityChange(e.target.value)
                                     }
                                     className="w-20 text-center"
                                   />
@@ -417,12 +410,12 @@ console.log(combinedBatchData,'combinedBatchData');
                                   min={transferQty < 0 ? -maxSelectableQty : 0}
                                   max={transferQty > 0 ? maxSelectableQty : 0}
                                   value={selectedQty}
-                                  onChange={(e) =>
-                                    handleQuantityChange(
-                                      batch.batchNo,
-                                      Number(e.target.value)
-                                    )
-                                  }
+                                    onChange={(e) =>
+                                      handleQuantityChange(
+                                        batch.batchNo,
+                                        e.target.value
+                                      )
+                                    }
                                   className="w-20 text-center"
                                 />
                               ) : (
@@ -2904,23 +2897,36 @@ function AddAdj({ docData }) {
     }
 
     try {
-      // Find all available batches in current store
-      const allBatchesFilter = {
-        where: {
-          and: [
-            { itemCode: item.itemcode },
-            { siteCode: userDetails.siteCode }, // Current store for adjustments
-            { uom: item.docUom },
-            { qty: { gt: 0 } }, // Only batches with available quantity
-          ],
-        },
-      };
+      const adjustmentQty = Number(item.docQty);
+      const isNegativeAdjustment = adjustmentQty < 0;
+      // A minus still needs stock above 0. A plus must also see a zero or
+      // negative row, such as the blank bottle batch at -1.5.
+      const batchWhere = [
+        { itemCode: item.itemcode },
+        { siteCode: userDetails.siteCode },
+        { uom: item.docUom },
+      ];
+      if (isNegativeAdjustment) {
+        batchWhere.push({ qty: { gt: 0 } });
+      }
+      const allBatchesFilter = { where: { and: batchWhere } };
 
       const allBatches = await apiService.get(
         `ItemBatches?filter=${encodeURIComponent(
           JSON.stringify(allBatchesFilter)
         )}`
       );
+
+      if (!isNegativeAdjustment) {
+        if (!adjustmentQty) return item;
+        return {
+          ...item,
+          fefoBatches: selectPositiveAdjustmentBatches(
+            allBatches || [],
+            adjustmentQty
+          ),
+        };
+      }
 
       if (allBatches && allBatches.length > 0) {
         // Separate specific batches from "No Batch" records
@@ -2935,85 +2941,40 @@ function AddAdj({ docData }) {
             new Date(b.expDate || "9999-12-31")
         );
 
-        const adjustmentQty = Number(item.docQty);
         const fefoBatches = [];
-        const isNegativeAdjustment = adjustmentQty < 0;
+        let remainingQty = Math.abs(adjustmentQty);
 
-        if (isNegativeAdjustment) {
-          // For negative adjustments: Reduce from earliest expiry batches first (FEFO)
-          let remainingQty = Math.abs(adjustmentQty);
-          
-          // Calculate which batches will be used for FEFO reduction
-          for (const batch of sortedBatches) {
+        for (const batch of sortedBatches) {
+          if (remainingQty <= 0) break;
+
+          const batchQty = Math.min(remainingQty, Number(batch.qty));
+          fefoBatches.push({
+            batchNo: batch.batchNo,
+            quantity: -batchQty,
+            expDate: batch.expDate,
+            batchCost: batch.batchCost,
+          });
+
+          remainingQty -= batchQty;
+        }
+
+        if (remainingQty > 0) {
+          const noBatchRecords = allBatches.filter(
+            (batch) => !batch.batchNo || batch.batchNo.trim() === ""
+          );
+
+          for (const noBatch of noBatchRecords) {
             if (remainingQty <= 0) break;
 
-            const batchQty = Math.min(remainingQty, Number(batch.qty));
+            const batchQty = Math.min(remainingQty, Number(noBatch.qty));
             fefoBatches.push({
-              batchNo: batch.batchNo,
-              quantity: -batchQty, // Negative for reduction
-              expDate: batch.expDate,
-              batchCost: batch.batchCost,
+              batchNo: "",
+              quantity: -batchQty,
+              expDate: noBatch.expDate,
+              batchCost: noBatch.batchCost,
             });
 
             remainingQty -= batchQty;
-          }
-
-          // If still need more quantity, take from "No Batch" records
-          if (remainingQty > 0) {
-            const noBatchRecords = allBatches.filter(
-              (batch) => !batch.batchNo || batch.batchNo.trim() === ""
-            );
-
-            for (const noBatch of noBatchRecords) {
-              if (remainingQty <= 0) break;
-
-              const batchQty = Math.min(remainingQty, Number(noBatch.qty));
-              fefoBatches.push({
-                batchNo: "", // Use empty string for ItemBatches API
-                quantity: -batchQty, // Negative for reduction
-                expDate: noBatch.expDate,
-                batchCost: noBatch.batchCost,
-              });
-
-              remainingQty -= batchQty;
-            }
-          }
-        } else {
-          // For positive adjustments: Add to nearest expiry batch (earliest expiry first)
-          const positiveAdjustmentQty = Math.abs(adjustmentQty);
-          
-          // Find the batch with the earliest expiry date to add the stock
-          if (sortedBatches.length > 0) {
-            // Add to the batch with earliest expiry date
-            const earliestBatch = sortedBatches[0];
-            fefoBatches.push({
-              batchNo: earliestBatch.batchNo,
-              quantity: positiveAdjustmentQty, // Positive for addition
-              expDate: earliestBatch.expDate,
-              batchCost: earliestBatch.batchCost,
-            });
-          } else {
-            // If no specific batches exist, add to No Batch
-            const noBatchRecords = allBatches.filter(
-              (batch) => !batch.batchNo || batch.batchNo.trim() === ""
-            );
-            
-            if (noBatchRecords.length > 0) {
-              fefoBatches.push({
-                batchNo: "", // Use empty string for ItemBatches API
-                quantity: positiveAdjustmentQty, // Positive for addition
-                expDate: noBatchRecords[0].expDate,
-                batchCost: noBatchRecords[0].batchCost,
-              });
-            } else {
-              // If no batches exist at all, create a No Batch entry
-              fefoBatches.push({
-                batchNo: "", // Use empty string for ItemBatches API
-                quantity: positiveAdjustmentQty, // Positive for addition
-                expDate: null,
-                batchCost: 0,
-              });
-            }
           }
         }
 
