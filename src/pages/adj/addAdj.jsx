@@ -1072,6 +1072,9 @@ function AddAdj({ docData }) {
       clearTimeout(searchTimer);
     }
 
+    // The full catalog. originalStockList is empty until the first search copies it.
+    const sourceList = originalStockList.length > 0 ? originalStockList : stockList;
+
     // Store original data if not already stored
     if (!originalStockList.length && stockList.length) {
       console.log(searchValue, "sv0");
@@ -1080,10 +1083,12 @@ function AddAdj({ docData }) {
     }
 
     if (!searchValue) {
-      // If search is empty, restore original data
+      // If search is empty, restore original data and the full page count
       console.log(searchValue, "sv1");
 
-      setStockList(originalStockList);
+      setStockList(sourceList);
+      setItemTotal(sourceList.length);
+      setPagination((prev) => ({ ...prev, page: 1 }));
       setLoading(false);
 
       return;
@@ -1093,7 +1098,7 @@ function AddAdj({ docData }) {
 
     // Set new timer
     const timer = setTimeout(() => {
-      const filteredList = originalStockList.filter((item) => {
+      const filteredList = sourceList.filter((item) => {
         console.log(searchValue, "sv2");
 
         return (
@@ -1108,6 +1113,8 @@ function AddAdj({ docData }) {
       });
 
       setStockList(filteredList);
+      setItemTotal(filteredList.length);
+      setPagination((prev) => ({ ...prev, page: 1 }));
       setLoading(false);
     }, 500); // Reduced to 500ms for better responsiveness
 
@@ -1362,7 +1369,9 @@ function AddAdj({ docData }) {
           ),
           docAmt: null,
         }));
-        const updatedRes = await enrichStockItemsWithDecimalFlag(baseRes);
+        const updatedRes = await enrichStockItemsWithDecimalFlag(baseRes, {
+          allowFractionalBalance: true,
+        });
         console.log(updatedRes, "updatedRes");
         console.log(count, "count");
 
@@ -1578,7 +1587,9 @@ function AddAdj({ docData }) {
       );
       
       const enrichedItems = await attachDisplayLinkCodes(
-        (await enrichStockItemsWithDecimalFlag(reconstructedItems)).map(
+        (await enrichStockItemsWithDecimalFlag(reconstructedItems, {
+          allowFractionalBalance: true,
+        })).map(
           roundStockLineMoney,
         ),
       );

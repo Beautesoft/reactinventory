@@ -177,18 +177,53 @@ export function resolveAllowDecimalQty(item, lookup) {
   return lookup.get(`${itemCode}|${itemUom}`) ?? false;
 }
 
-export async function enrichStockItemsWithDecimalFlag(items = []) {
+export function isFractionalQty(value) {
+  if (value === "" || value === null || value === undefined || value === "-") {
+    return false;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) && !Number.isInteger(n);
+}
+
+/** On-hand balance, not the quantity the user is typing. */
+export function stockLineHasFractionalBalance(item) {
+  if (!item || typeof item !== "object") return false;
+  return (
+    isFractionalQty(item.quantity) ||
+    isFractionalQty(item.availableQty) ||
+    isFractionalQty(item.onHandQty) ||
+    isFractionalQty(item.onhandQty)
+  );
+}
+
+/**
+ * Primary UOM (itemUompriceSeq = 1) always allows a decimal.
+ * Stock adjustment also allows one when the on-hand balance is already
+ * fractional, so a line such as -1.5 bottles can be brought back to a whole
+ * number. A saved adjustment qty that is already fractional stays editable.
+ */
+export function resolveLineAllowDecimalQty(item, lookup, options = {}) {
+  if (resolveAllowDecimalQty(item, lookup)) return true;
+  if (options.allowFractionalBalance !== true) return false;
+  return (
+    stockLineHasFractionalBalance(item) ||
+    isFractionalQty(item?.docQty) ||
+    isFractionalQty(item?.Qty)
+  );
+}
+
+export async function enrichStockItemsWithDecimalFlag(items = [], options = {}) {
   try {
     const lookup = await getDecimalQtyLookup();
     return items.map((item) => ({
       ...item,
-      allowDecimalQty: resolveAllowDecimalQty(item, lookup),
+      allowDecimalQty: resolveLineAllowDecimalQty(item, lookup, options),
     }));
   } catch (err) {
     console.error("Failed to load ItemUomprices for decimal qty lookup:", err);
     return items.map((item) => ({
       ...item,
-      allowDecimalQty: false,
+      allowDecimalQty: resolveLineAllowDecimalQty(item, new Map(), options),
     }));
   }
 }

@@ -1491,14 +1491,19 @@ function AddGto({ docData }) {
       clearTimeout(searchTimer);
     }
 
+    // The full catalog. originalStockList is empty until the first search copies it.
+    const sourceList = originalStockList.length > 0 ? originalStockList : stockList;
+
     // Store original data if not already stored
     if (!originalStockList.length && stockList.length) {
       setOriginalStockList(stockList);
     }
 
     if (!searchValue) {
-      // If search is empty, restore original data
-      setStockList(originalStockList);
+      // If search is empty, restore original data and the full page count
+      setStockList(sourceList);
+      setItemTotal(sourceList.length);
+      setPagination((prev) => ({ ...prev, page: 1 }));
       setLoading(false);
       return;
     }
@@ -1507,7 +1512,7 @@ function AddGto({ docData }) {
 
     // Set new timer
     const timer = setTimeout(() => {
-      const filteredList = originalStockList.filter((item) => {
+      const filteredList = sourceList.filter((item) => {
         return (
           item.stockCode?.toLowerCase().includes(searchValue) ||
           item.stockName?.toLowerCase().includes(searchValue) ||
@@ -1519,6 +1524,8 @@ function AddGto({ docData }) {
       });
 
       setStockList(filteredList);
+      setItemTotal(filteredList.length);
+      setPagination((prev) => ({ ...prev, page: 1 }));
       setLoading(false);
     }, 500); // Reduced to 500ms for better responsiveness
 
