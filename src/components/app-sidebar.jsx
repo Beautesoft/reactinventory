@@ -97,7 +97,6 @@ export function AppSidebar() {
       { title: "Stock Usage Memo", url: "/stock-usage-memo", icon: FiFileText },
       { title: "Stock Balance", url: "/stock-balance-live", icon: FiLayers },
       { title: "Purchase Requisition", url: "/purchase-requisition", icon: FiShoppingBag },
-      { title: "Replenishment", url: "/replenishment-report", icon: FiLayers },
       { title: "Stock Take", url: "/stock-take", icon: FiEdit },
       { title: "Item Master", url: "/item-master", icon: FiPackage },
     ].filter(item => hasAuthorization(item.title));
@@ -120,7 +119,6 @@ export function AppSidebar() {
         { title: "Stock Adjustment", url: "/stock-adjustment", icon: FiEdit },
         { title: "Stock Usage Memo", url: "/stock-usage-memo", icon: FiFileText },
         { title: "Stock Balance", url: "/stock-balance-live", icon: FiLayers },
-        { title: "Replenishment", url: "/replenishment-report", icon: FiLayers },
         { title: "Stock Take", url: "/stock-take", icon: FiEdit },
         // { title: "Item Master", url: "/item-master", icon: FiPackage },
       ];

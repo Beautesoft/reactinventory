@@ -73,6 +73,10 @@ const routeConfig = {
     parent: "Item Master",
     parentPath: "/item-master",
   },
+  "/replenishment-report": {
+    label: "Replenishment",
+    parent: "Reports",
+  },
 };
 
 export function BreadcrumbNav() {
@@ -104,6 +108,13 @@ export function BreadcrumbNav() {
         breadcrumbs.push({
           path: "#",
           label: "Stock Control",
+          isLast: false,
+        });
+      }
+      if (route.parent === "Reports") {
+        breadcrumbs.push({
+          path: "#",
+          label: "Reports",
           isLast: false,
         });
       }
