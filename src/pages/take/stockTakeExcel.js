@@ -253,11 +253,12 @@ function assignBatches(group, batches) {
   if (noBatchQty != null) {
     const emptyRows = itemBatches.filter((batch) => !text(batch?.batchNo));
     const storedNoBatch = emptyRows.reduce((sum, batch) => addQty(sum, Number(batch?.qty) || 0), 0);
+    const storedExpiry = emptyRows.map((batch) => storedExpiryDay(batch)).find(Boolean) || null;
     breakdown.push({
       batchNo: "",
       availableQty: itemBatches.length === 0 ? Number(group.item.quantity) || 0 : storedNoBatch,
       countedQty: noBatchQty,
-      expDate: null,
+      expDate: storedExpiry,
     });
   }
 

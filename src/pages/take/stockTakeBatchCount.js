@@ -21,6 +21,23 @@ function expiryDay(expDate) {
 }
 
 /**
+ * Restore a counted quantity when Edit Batch reloads live stock.
+ * Named batches still match on batch number and expiry.
+ * No Batch is one row: keep the imported count even if one side has no expiry.
+ */
+export function findStockTakeCountedBatch(existingBreakdown, { batchNo, expDate } = {}) {
+  const rows = Array.isArray(existingBreakdown) ? existingBreakdown : [];
+  const wantedNo = String(batchNo ?? "").trim();
+  const wantedDay = expiryDay(expDate);
+  const sameNumber = rows.filter((row) => String(row?.batchNo ?? "").trim() === wantedNo);
+  if (sameNumber.length === 0) return null;
+  const exact = sameNumber.find((row) => expiryDay(row?.expDate) === wantedDay);
+  if (exact) return exact;
+  if (!wantedNo) return sameNumber[0];
+  return null;
+}
+
+/**
  * A count of 0 on a batch that still has stock must be saved.
  * A batch that already has no stock and was counted as 0 is noise.
  */

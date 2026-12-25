@@ -193,6 +193,27 @@ test("batch rows collapse to one line and an unknown batch is skipped", () => {
   assert.match(result.skipped[0].message, /MISSING/);
 });
 
+test("No Batch keeps the expiry already stored on the empty batch row", () => {
+  const result = matchStockTakeImport(
+    sheet([
+      ["item_code", "UOM", "Qty", "batch_no"],
+      ["A001", "PCS", 3, ""],
+    ]),
+    {
+      catalog,
+      batches: [
+        { itemCode: "A001", uom: "PCS", batchNo: "B1", expDate: "2027-01-31", qty: 6 },
+        { itemCode: "A001", uom: "PCS", batchNo: "", expDate: "2027-05-02", qty: 4 },
+      ],
+      batchOn: true,
+    }
+  );
+
+  assert.deepEqual(result.items[0].batchBreakdown, [
+    { batchNo: "", availableQty: 4, countedQty: 3, expDate: "2027-05-02" },
+  ]);
+});
+
 test("an item with no batches counts as No Batch", () => {
   const result = matchStockTakeImport(
     sheet([

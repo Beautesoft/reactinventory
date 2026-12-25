@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildConfirmedStockTakeBatches,
+  findStockTakeCountedBatch,
   reconcileStockTakePost,
   stockTakeCountedMemo,
   stockTakeSystemQty,
@@ -166,6 +167,26 @@ test("a different expiry of a counted batch is cleared when it was not in the co
   const other = details.find((row) => row.expDate === "2026-01-01");
   assert.equal(kept.variance, 0);
   assert.equal(other.variance, -4);
+});
+
+test("No Batch count is restored when live stock has an expiry and the sheet does not", () => {
+  const imported = [
+    { batchNo: "A01", countedQty: 3, expDate: "2025-11-29" },
+    { batchNo: "", countedQty: 3, expDate: null },
+  ];
+
+  assert.equal(
+    findStockTakeCountedBatch(imported, { batchNo: "A01", expDate: "2025-11-29" }).countedQty,
+    3
+  );
+  assert.equal(
+    findStockTakeCountedBatch(imported, { batchNo: "", expDate: "2027-05-02" }).countedQty,
+    3
+  );
+  assert.equal(
+    findStockTakeCountedBatch(imported, { batchNo: "A01", expDate: "2026-01-01" }),
+    null
+  );
 });
 
 test("without an expiry on the count, sibling rows of that batch are left alone", () => {

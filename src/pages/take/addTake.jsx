@@ -117,8 +117,10 @@ import {
   buildPendingDetailFields,
   sheetRowFromDocumentLine,
 } from "./stockTakeDraft";
+import { keepStockTakeSheetRow } from "./stockTakeSheet";
 import {
   buildConfirmedStockTakeBatches,
+  findStockTakeCountedBatch,
   reconcileStockTakePost,
   stockTakeCountedMemo,
   stockTakeQty,
@@ -1118,6 +1120,9 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
 
       // Convert selected items to stockTakeItems format
       const itemsForEntry = selectedStockList.map((item) => {
+        const kept = keepStockTakeSheetRow(item, stockTakeItems);
+        if (kept) return kept;
+
         // Check if this item exists in cartData (for editing existing documents)
         // Handle both new format (ONE entry per item with ordMemo) and old format (multiple entries per item)
         const existingItems = cartData.filter((cartItem) =>
@@ -1703,17 +1708,12 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
         // Create composite key: batchNo + expDate
         const compositeKey = `${batchNo}|${normalizedExpDate || 'null'}`;
         
-        // Find existing counted quantity for this batch (match by batchNo and expDate)
-        const existingBatch = existingBreakdown.find(
-          (b) => {
-            const existingBatchNo = b.batchNo || "";
-            const existingExpDate = b.expDate 
-              ? (new Date(b.expDate).toISOString().split('T')[0]) 
-              : null;
-            return existingBatchNo === batchNo && 
-                   (existingExpDate === normalizedExpDate || (!existingExpDate && !normalizedExpDate));
-          }
-        );
+        // Named batches match number and expiry. No Batch keeps the imported count
+        // even when live stock has a date and the sheet row does not.
+        const existingBatch = findStockTakeCountedBatch(existingBreakdown, {
+          batchNo,
+          expDate: normalizedExpDate,
+        });
         
         if (batchMap.has(compositeKey)) {
           // Sum quantities for existing batch (same batchNo AND expDate)
@@ -4119,12 +4119,12 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
     <>
       <Toaster richColors />
       {pageLoading ? (
-        <div className="flex flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center min-h-[50vh]">
           <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
           <span className="text-gray-600 ml-4 text-sm">Loading...</span>
         </div>
       ) : (
-        <div className="container mx-auto p-6 space-y-6">
+        <div className="page-shell space-y-6">
           {/* Header Section */}
           <div className="flex flex-row-reverse justify-between items-center gap-4 mb-6">
             <div>
@@ -4180,7 +4180,7 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
                         onSubmit(e, "save");
                       }}
                       disabled={isSubmitting || stockTakeItems.length === 0}
-                      className="cursor-pointer hover:bg-blue-600 transition-colors duration-150"
+                      className="cursor-pointer"
                     >
                       {saveLoading ? (
                         <>
@@ -4675,7 +4675,7 @@ console.log(filteredStockTakeItems , "filteredStockTakeItems1");
                           <Button
                             onClick={handleNextToQuantityEntry}
                             disabled={selectedItems.size === 0 || loading || saveLoading || postLoading}
-                            className="bg-blue-950 text-white hover:bg-blue-700"
+                            className="cursor-pointer"
                           >
                             Next
                           </Button>
