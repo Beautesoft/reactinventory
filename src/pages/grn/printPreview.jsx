@@ -1540,7 +1540,7 @@ function PrintPreview({
   // Show loader while data is being fetched
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen">
+      <div className="flex flex-col items-center justify-center min-h-[50vh]">
         <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
         <span className="text-gray-600 mt-4 text-sm">Loading document details...</span>
       </div>

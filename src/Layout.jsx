@@ -11,40 +11,43 @@ const Layout = () => {
   const userDetails = JSON.parse(localStorage.getItem("userDetails"));
   const userName = userDetails?.username || "User";
   const siteName = userDetails?.siteName || "Site Name";
+  const initials = String(userName).trim().slice(0, 1).toUpperCase() || "U";
 
   return (
     <>
       <Toaster richColors />
-      <div className="flex w-full h-screen overflow-hidden">
+      <div className="flex w-full h-screen overflow-hidden bg-background">
         <AppSidebar />
         <div className="flex flex-col flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-3 py-3 px-3 bg-gradient-to-br from-white via-sky-50/30 to-indigo-50/20 dark:from-gray-900 dark:to-gray-800 border-b border-gray-200">
-            <div className="flex items-center justify-start">
+          <header className="flex items-center justify-between gap-3 h-14 px-4 bg-card/90 backdrop-blur-sm border-b border-border">
+            <div className="flex items-center min-w-0 gap-1">
               <SidebarTrigger />
               <BreadcrumbNav />
             </div>
-            <div className="flex items-center gap-12 justify-end">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-5 h-5 text-gray-500 dark:text-gray-400" />
-                <h1 className="text-sm font-semibold text-gray-500 dark:text-gray-400">
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-border bg-muted/70 px-3 py-1">
+                <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
+                <span className="text-xs font-medium text-muted-foreground max-w-[180px] truncate">
                   {siteName}
-                </h1>
+                </span>
               </div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-semibold text-gray-700 dark:text-gray-200">
+                <span className="hidden md:inline text-sm font-medium text-foreground">
                   {userName}
-                </h1>
-                <User className="w-6 h-6 text-gray-700 dark:text-gray-200" />
+                </span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-semibold">
+                  {initials}
+                </div>
+                <User className="sr-only" />
               </div>
             </div>
-          </div>
-          <main className="flex-1 px-4 overflow-auto bg-gradient-to-br from-white via-sky-50/30 to-indigo-50/20 dark:from-gray-900 dark:to-gray-800">
+          </header>
+          <main className="flex-1 min-h-0 px-4 md:px-6 overflow-auto">
             <Outlet />
           </main>
-          
-          {/* Version Stamp Footer */}
-          <div className="flex justify-center py-2 bg-gray-50 dark:bg-gray-800 border-t border-gray-200">
-            <VersionStamp />
+
+          <div className="flex justify-center py-1.5 bg-card border-t border-border">
+            <VersionStamp compact />
           </div>
         </div>
       </div>

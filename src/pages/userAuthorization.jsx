@@ -345,8 +345,8 @@ const UserAuthorization = () => {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-bold text-gray-900">User Authorization</h1>
-        <p className="text-gray-600 mt-2">Manage user access to system forms and features</p>
+        <h1 className="page-title">User Authorization</h1>
+        <p className="text-muted-foreground mt-2">Manage user access to system forms and features</p>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
         <span className="text-sm font-semibold text-gray-900">Notify setting:</span>

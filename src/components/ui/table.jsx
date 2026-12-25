@@ -48,7 +48,7 @@ function TableFooter({
     <tfoot
       data-slot="table-footer"
       className={cn(
-        "bg-zinc-100/50 border-t font-medium [&>tr]:last:border-b-0 dark:bg-zinc-800/50",
+        "bg-muted/60 border-t font-medium [&>tr]:last:border-b-0 dark:bg-zinc-800/50",
         className
       )}
       {...props} />
@@ -63,7 +63,7 @@ function TableRow({
     <tr
       data-slot="table-row"
       className={cn(
-        "hover:bg-zinc-100/50 data-[state=selected]:bg-zinc-100 border-b transition-colors dark:hover:bg-zinc-800/50 dark:data-[state=selected]:bg-zinc-800",
+        "hover:bg-muted/70 data-[state=selected]:bg-muted border-b transition-colors dark:hover:bg-zinc-800/50 dark:data-[state=selected]:bg-zinc-800",
         className
       )}
       {...props} />
@@ -78,7 +78,7 @@ function TableHead({
     <th
       data-slot="table-head"
       className={cn(
-        "text-zinc-950 h-10 px-2 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px] dark:text-zinc-50",
+        "text-foreground h-10 px-3 text-left align-middle font-medium whitespace-nowrap bg-muted/50 [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px] dark:text-zinc-50",
         className
       )}
       {...props} />
@@ -93,7 +93,7 @@ function TableCell({
     <td
       data-slot="table-cell"
       className={cn(
-        "p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
+        "px-3 py-2.5 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]",
         className
       )}
       {...props} />

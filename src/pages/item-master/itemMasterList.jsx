@@ -123,12 +123,12 @@ function ItemMasterList() {
       {initialLoading ? (
         <PageLoader />
       ) : (
-        <div className="h-screen w-full mt-6 light">
-          <div className="ml-2 mb-7 flex items-center gap-4">
-            <h1 className="text-2xl font-bold text-gray-900">Item Master</h1>
+        <div className="page-shell">
+          <div className="page-header">
+            <h1 className="page-title">Item Master</h1>
             <Button
               onClick={() => navigate("/item-master/add")}
-              className="shrink-0 bg-blue-950 text-white hover:bg-blue-700 cursor-pointer"
+              className="shrink-0 cursor-pointer"
             >
               + Create New
             </Button>
@@ -142,7 +142,7 @@ function ItemMasterList() {
               setPagination((p) => ({ ...p, page: 1 }));
             }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+            <div className="page-toolbar">
               <div className="w-[380px] max-w-full min-w-0 relative">
                 <Input
                   placeholder="Search by Stock Code, Name, Link Code..."
@@ -153,7 +153,7 @@ function ItemMasterList() {
                 <Search className="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-500" />
               </div>
 
-              <TabsList className="shrink-0 bg-gray-200 h-[38px] w-[300px]">
+              <TabsList className="shrink-0 h-9 w-[300px]">
                 <TabsTrigger className="cursor-pointer px-4" value="all">
                   All
                 </TabsTrigger>

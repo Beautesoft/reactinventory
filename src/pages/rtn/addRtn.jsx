@@ -3524,12 +3524,12 @@ function AddRtn({ docData }) {
     <>
       <Toaster richColors />
       {pageLoading ? (
-        <div className="flex flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center min-h-[50vh]">
           <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
           <span className="text-gray-600 ml-4 text-sm">Loading...</span>
         </div>
       ) : (
-        <div className="container mx-auto p-6 space-y-6">
+        <div className="page-shell space-y-6">
           {/* Header Section */}
           <div className="flex flex-row-reverse justify-between items-center gap-4 mb-6">
             <h1 className="text-2xl font-semibold text-gray-800">
@@ -3562,7 +3562,7 @@ function AddRtn({ docData }) {
                 onClick={(e) => {
                   onSubmit(e, "save");
                 }}
-                className="cursor-pointer hover:bg-blue-600 transition-colors duration-150"
+                className="cursor-pointer"
               >
                 {saveLoading ? (
                   <>
@@ -3978,7 +3978,7 @@ function AddRtn({ docData }) {
               {selectedRows.length > 0 && (
                 <Button
                   onClick={handleBatchEditClick}
-                  className="cursor-pointer hover:bg-blue-600 transition-colors duration-150"
+                  className="cursor-pointer"
                 >
                   Update Selected
                 </Button>

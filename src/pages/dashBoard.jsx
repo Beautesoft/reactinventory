@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Card } from "@/components/ui/card";
-import { Layers, Package, ShoppingCart, TrendingUp, AlertTriangle, CheckCircle, Clock, DollarSign, FileText, Loader2 } from "lucide-react";
+import { Layers, Package, ShoppingCart, TrendingUp, AlertTriangle, CheckCircle, Clock, DollarSign, FileText, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -398,20 +398,18 @@ function DashBoard() {
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="page-shell space-y-6">
+      <div className="page-header">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">
+          <h1 className="page-title">
             Welcome back, {userDetails?.username || "User"}!
           </h1>
-          <p className="text-gray-500 mt-1">
+          <p className="text-muted-foreground mt-1">
             Here's what's happening with your inventory today.
           </p>
         </div>
-        <Button
-          onClick={fetchDashboardData}
-          className="bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
-        >
+        <Button onClick={fetchDashboardData} variant="outline" className="gap-2">
+          <RefreshCw className="h-4 w-4" />
           Refresh
         </Button>
       </div>
@@ -420,7 +418,7 @@ function DashBoard() {
         {stats.map((stat, index) => {
           const Icon = stat.icon;
           return (
-            <Card key={index} className={`p-6 gap-0 hover:shadow-xl transition-all duration-300 border-t-4 ${stat.borderColor} overflow-hidden`}>
+            <Card key={index} className={`p-5 gap-0 hover:shadow-md transition-all duration-200 border-t-4 ${stat.borderColor} overflow-hidden`}>
               <div className="flex items-center justify-between h-full">
                 <div className="min-w-0 flex-1 pr-3">
                   <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 min-h-[2.5rem] line-clamp-2">
@@ -435,8 +433,8 @@ function DashBoard() {
                     ) : null}
                   </div>
                 </div>
-                <div className={`p-4 rounded-2xl ${stat.bgColor} shadow-inner shrink-0`}>
-                  <Icon className={`h-8 w-8 ${stat.color}`} />
+                <div className={`p-3 rounded-xl ${stat.bgColor} shrink-0`}>
+                  <Icon className={`h-6 w-6 ${stat.color}`} />
                 </div>
               </div>
             </Card>
@@ -718,10 +716,10 @@ function DashBoard() {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => handleBatchClick(item)}
-                                    className="cursor-pointer hover:bg-blue-100 hover:text-blue-600 transition-all duration-150 font-bold text-lg w-10 h-10 rounded-xl border-2 border-blue-200 hover:border-blue-500 hover:shadow-sm"
+                                    className="cursor-pointer h-8 w-8"
                                     title="View Batch Details"
                                   >
-                                    B
+                                    <Layers className="h-4 w-4" />
                                   </Button>
                                 </td>
                               </tr>
@@ -734,21 +732,21 @@ function DashBoard() {
                   {/* View All Button - only show when there are in-stock items, or show contextual message */}
                   <div className="text-center pt-4">
                     {dashboardData.stockItems.filter(item => Number(item.quantity || 0) > 0).length > 0 ? (
-                      <button
-                        onClick={() => window.location.href = '/stock-balance-live'}
-                        className="text-blue-600 hover:text-blue-800 text-sm font-semibold hover:underline transition-colors"
+                      <Link
+                        to="/stock-balance-live"
+                        className="text-primary hover:text-primary/80 text-sm font-semibold hover:underline transition-colors"
                       >
                         View Full Stock Balance →
-                      </button>
+                      </Link>
                     ) : (
                       <>
                         <p className="text-sm text-gray-500 mb-2">No items currently in stock</p>
-                        <button
-                          onClick={() => window.location.href = '/stock-balance-live'}
-                          className="text-blue-600 hover:text-blue-800 text-sm font-medium hover:underline transition-colors"
+                        <Link
+                          to="/stock-balance-live"
+                          className="text-primary hover:text-primary/80 text-sm font-medium hover:underline transition-colors"
                         >
                           View Full Stock Balance page →
-                        </button>
+                        </Link>
                       </>
                     )}
                   </div>

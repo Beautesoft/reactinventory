@@ -1,9 +1,10 @@
 import React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 function Pagination({ currentPage, totalPages, onPageChange }) {
   const isFirstPage = currentPage === 1;
-  const isLastPage = currentPage === totalPages;
+  const isLastPage = currentPage === totalPages || totalPages === 0;
 
   const getPageNumbers = () => {
     const pages = [];
@@ -29,78 +30,72 @@ function Pagination({ currentPage, totalPages, onPageChange }) {
     }
   };
 
+  if (!totalPages) return null;
+
   return (
-    <div className="flex items-end justify-end px-4 pt-4 ">
-      <button
+    <div className="flex items-center justify-end gap-1 px-1 pt-4">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
         onClick={() => handlePageChange(currentPage - 1)}
         disabled={isFirstPage}
-        className="flex cursor-pointer items-center px-3 py-2 mr-2 text-sm font-medium text-gray-800 bg-gray-200 rounded-md hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="h-8 w-8"
       >
         <ChevronLeft className="w-4 h-4" />
-      </button>
-      <div className="flex space-x-1">
-        {/* Always show first page */}
-        <button
-          onClick={() => handlePageChange(1)}
-          className={`px-3 py-2 text-sm font-medium rounded-md cursor-pointer ${
-            currentPage === 1
-              ? "bg-gray-800 text-white"
-              : "bg-white text-gray-800 hover:bg-gray-300"
-          }`}
+      </Button>
+      <Button
+        type="button"
+        variant={currentPage === 1 ? "default" : "outline"}
+        size="sm"
+        onClick={() => handlePageChange(1)}
+        className="h-8 min-w-8 px-2"
+      >
+        1
+      </Button>
+
+      {currentPage > 3 && (
+        <span className="px-2 text-sm text-muted-foreground">...</span>
+      )}
+
+      {getPageNumbers().map((page) => (
+        <Button
+          type="button"
+          key={page}
+          variant={page === currentPage ? "default" : "outline"}
+          size="sm"
+          onClick={() => handlePageChange(page)}
+          className="h-8 min-w-8 px-2"
         >
-          1
-        </button>
+          {page}
+        </Button>
+      ))}
 
-        {/* Show dots if there's a gap after page 1 */}
-        {currentPage > 3 && (
-          <span className="px-3 py-2 text-sm font-medium text-gray-800">
-            ...
-          </span>
-        )}
+      {currentPage < totalPages - 2 && (
+        <span className="px-2 text-sm text-muted-foreground">...</span>
+      )}
 
-        {/* Show middle pages */}
-        {getPageNumbers().map((page) => (
-          <button
-            key={page}
-            onClick={() => handlePageChange(page)}
-            className={`px-3 py-2 text-sm font-medium rounded-md cursor-pointer ${
-              page === currentPage
-                ? "bg-gray-800 text-white"
-                : "bg-white text-gray-800 hover:bg-gray-300"
-            }`}
-          >
-            {page}
-          </button>
-        ))}
-
-        {/* Show dots if there's a gap before last page */}
-        {currentPage < totalPages - 2 && (
-          <span className="px-3 py-2 text-sm font-medium text-gray-800">
-            ...
-          </span>
-        )}
-
-        {/* Show last page if we have more than one page */}
-        {totalPages > 1 && (
-          <button
-            onClick={() => handlePageChange(totalPages)}
-            className={`px-3 py-2 text-sm font-medium rounded-md cursor-pointer ${
-              currentPage === totalPages
-                ? "bg-gray-800 text-white"
-                : "bg-white text-gray-800 hover:bg-gray-300"
-            }`}
-          >
-            {totalPages}
-          </button>
-        )}
-      </div>
-      <button
+      {totalPages > 1 && (
+        <Button
+          type="button"
+          variant={currentPage === totalPages ? "default" : "outline"}
+          size="sm"
+          onClick={() => handlePageChange(totalPages)}
+          className="h-8 min-w-8 px-2"
+        >
+          {totalPages}
+        </Button>
+      )}
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
         onClick={() => handlePageChange(currentPage + 1)}
         disabled={isLastPage}
-        className="flex items-center cursor-pointer px-3 py-2 ml-2 text-sm font-medium text-gray-800 bg-gray-200 rounded-md hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="h-8 w-8"
       >
         <ChevronRight className="w-4 h-4" />
-      </button>
+      </Button>
     </div>
   );
 }

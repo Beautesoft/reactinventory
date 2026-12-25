@@ -10,7 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import TableSpinner from "@/components/tabelSpinner";
-import { FileText, ChevronUp, ChevronDown, ArrowUpDown } from "lucide-react";
+import { FileText, ChevronUp, ChevronDown, ArrowUpDown, Layers } from "lucide-react";
 
 const StockBalanceTable = ({ 
   data, 
@@ -55,7 +55,7 @@ const StockBalanceTable = ({
   };
 
   return (
-    <div className="rounded-md border border-slate-200 bg-slate-50/50 shadow-sm hover:shadow-md transition-shadow duration-200">
+    <div className="table-shell">
       <Table>
         <TableHeader className="bg-slate-100">
           <TableRow className="border-b border-slate-200">
@@ -146,7 +146,7 @@ const StockBalanceTable = ({
                 <TableCell className="font-medium text-blue-600">
                   {item.stockCode}
                 </TableCell>
-                <TableCell>{item.stockName}</TableCell>
+                <TableCell className="whitespace-normal min-w-[180px] max-w-[280px]">{item.stockName}</TableCell>
                 <TableCell>{item.Brand}</TableCell>
                 <TableCell className="text-center">
                   {item.onholdqty || 0}
@@ -165,10 +165,10 @@ const StockBalanceTable = ({
                     variant="ghost"
                     size="sm"
                     onClick={() => onBatchClick(item)}
-                    className="cursor-pointer hover:bg-blue-50 hover:text-blue-600 transition-colors duration-150 font-bold text-lg w-10 h-10 rounded-lg border-2 border-blue-300 hover:border-blue-500"
+                    className="cursor-pointer h-8 w-8"
                     title="View Batch Details"
                   >
-                    B
+                    <Layers className="h-4 w-4" />
                   </Button>
                 </TableCell>
               </TableRow>

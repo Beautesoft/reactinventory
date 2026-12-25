@@ -1,36 +1,21 @@
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
+  SidebarHeader,
   SidebarMenu,
-  SidebarMenuItem,
   SidebarMenuButton,
-  SidebarMenuSub,
-  SidebarMenuSubItem,
+  SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import {
-  Calendar,
-  Inbox,
-  Search,
-  Settings,
-  ChevronDown,
   SquareTerminal,
   Bot,
-  BookOpen,
   Settings2,
   LogOut,
-  Shield,
 } from "lucide-react";
-import { FiHome, FiPackage } from "react-icons/fi";
 import bslogo from "../assets/BsoftheaderLogo.png";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "./ui/collapsible";
-import { Link } from "react-router-dom";
 import {
   FiClipboard,
   FiArrowRightCircle,
@@ -41,19 +26,13 @@ import {
   FiBarChart2,
   FiTrendingUp,
   FiLayers,
-  FiShoppingCart,
   FiShoppingBag,
+  FiPackage,
 } from "react-icons/fi";
 
 import { NavMain } from "./nav-main";
 import useAuth from "@/hooks/useAuth";
 import { getUserAuthorizations, MENU_AUTH_MAPPING, hasUserAuthorization, hasUserAuthorizationByName } from "@/utils/utils";
-
-const menu_items = [
-  { title: "Dashboard", url: "/dashboard", icon: FiHome },
-  { title: "Inventory", url: null, icon: FiPackage }, // collapsible
-  { title: "Settings", url: "/settings", icon: Settings },
-];
 
 export function AppSidebar() {
   const { logout } = useAuth();
@@ -133,7 +112,6 @@ export function AppSidebar() {
 
         ...(fallbackReportItems.length > 0 ? [{ title: "Reports", url: "#", icon: FiBarChart2, items: fallbackReportItems }] : []),
         ...(userDetails?.isSettingEnabled === "Y" ? [{ title: "Settings", url: "/settings", icon: Settings2 }] : []),
-        { title: "Logout", url: "#", icon: LogOut, onClick: () => { console.log("Logout clicked"); logout(); } },
 
       ];
     }
@@ -165,15 +143,6 @@ export function AppSidebar() {
         url: "/settings",
         icon: Settings2,
       }] : []),
-      {
-        title: "Logout",
-        url: "#",
-        icon: LogOut,
-        onClick: () => {
-          console.log("Logout clicked");
-          logout();
-        },
-      },
       // { title: "Purchase Requisition", url: "/purchase-requisition", icon: FiShoppingBag },
 
     ];
@@ -183,29 +152,43 @@ export function AppSidebar() {
 
   return (
     <Sidebar
-      className="w-64 border-r border-gray-200"
+      className="border-r border-sidebar-border"
       collapsible="icon"
-      variant="floating"
+      variant="sidebar"
       defaultValue="dashboard"
     >
-      <SidebarContent className="relative h-full bg-gradient-to-br from-sky-50 via-slate-50 to-indigo-100 dark:from-gray-800 dark:via-gray-900 dark:to-gray-950">
-        {" "}
+      <SidebarHeader className="px-4 pt-4 pb-2">
+        <img
+          src={bslogo}
+          alt="Beautesoft"
+          className="w-36 h-auto object-contain"
+        />
+        <p className="px-1 text-sm font-semibold tracking-wide text-sidebar-foreground">
+          Inventory
+        </p>
+      </SidebarHeader>
+      <SidebarContent className="px-1">
         <SidebarGroup>
-          <SidebarGroupLabel className="text-3xl mb-16 mt-1 flex flex-col items-start space-x-2">
-            <img
-              src={bslogo}
-              alt="Logo"
-              className="w-40 ml-6 h-auto object-contain"
-            />
-
-            <p className="m-[10px]">Inventory</p>
-          </SidebarGroupLabel>
-
-          <SidebarGroupContent >
+          <SidebarGroupContent>
             <NavMain items={navMain} />
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              type="button"
+              tooltip="Logout"
+              className="hover:bg-sidebar-accent"
+              onClick={() => logout()}
+            >
+              <LogOut className="text-primary h-4 w-4" />
+              <span>Logout</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
     </Sidebar>
   );
 }

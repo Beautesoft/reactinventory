@@ -82,9 +82,9 @@ function ItemMasterTable({ data, isLoading, onSort }) {
   };
 
   return (
-    <div className="overflow-x-auto w-full h-full p-1 rounded-lg shadow-md">
-      <Table>
-        <TableHeader className="bg-gray-100 p-2">
+    <div className="table-shell">
+      <Table className="min-w-[1180px]">
+        <TableHeader className="bg-muted/50">
           <TableRow>
             {headers.map((header) => (
               <TableHead
@@ -128,7 +128,7 @@ function ItemMasterTable({ data, isLoading, onSort }) {
                 <TableCell className="text-primary font-medium hover:underline">
                   {item.itemCode}
                 </TableCell>
-                <TableCell className="p-2">
+                <TableCell className="p-2 whitespace-normal min-w-[180px] max-w-[280px]">
                   {item.itemName || "-"}
                 </TableCell>
                 <TableCell>{item.rptCode || "-"}</TableCell>

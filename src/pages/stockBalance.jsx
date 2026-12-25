@@ -505,14 +505,14 @@ function StockBalance() {
   return (
     <>
       {initialLoading ? (
-        <div className="flex flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center min-h-[50vh]">
           <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
           <span className="text-gray-600 ml-4 text-sm">Loading...</span>
         </div>
       ) : (
-      <div className="h-screen w-full mt-6 light">
-        <div className="ml-2 mb-7">
-          <h1 className="text-2xl font-bold text-gray-900">
+      <div className="page-shell">
+        <div className="page-header">
+          <h1 className="page-title">
             Stock Balance
           </h1>
         </div>
@@ -541,7 +541,7 @@ function StockBalance() {
                 </div>
               </div>
 
-              <TabsList className="w-[25%] bg-gray-200 h-[38px] relative">
+              <TabsList className="w-[25%] h-9 relative">
                 <TabsTrigger className="cursor-pointer" value="both">
                   Both
                 </TabsTrigger>

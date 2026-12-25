@@ -213,22 +213,22 @@ const Login = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 h-screen w-full bg-gradient-to-br from-slate-50 to-slate-100">
-      <div className="hidden lg:flex ml-[50px] items-center justify-center bg-white/50">
+    <div className="grid grid-cols-1 lg:grid-cols-2 h-screen w-full bg-background">
+      <div className="hidden lg:flex items-center justify-center bg-muted/40">
         <img
-          className="w-[520px] h-[520px] object-contain drop-shadow-lg"
+          className="w-[480px] h-[480px] object-contain drop-shadow-lg"
           src={blogo}
           alt="Logo"
         />
       </div>
 
-      <div className="flex min-h-screen items-center justify-center px-8 pt-12 pb-16 bg-white/30 lg:border-l lg:border-slate-200/60">
-        <div className="w-full max-w-lg space-y-8 rounded-2xl bg-white/90 px-8 py-10 shadow-lg shadow-slate-200/50 border border-slate-200/60 backdrop-blur-sm">
+      <div className="flex min-h-screen items-center justify-center px-8 pt-12 pb-16 lg:border-l lg:border-border">
+        <div className="w-full max-w-lg space-y-8 rounded-2xl bg-card px-8 py-10 shadow-lg border border-border">
           <div className="text-center">
             <div className="flex justify-center">
               <img src={bslogo} alt="logo" className="w-72 drop-shadow-md" />
             </div>
-            <p className="mt-4 text-slate-500 text-sm font-medium">
+            <p className="mt-4 text-muted-foreground text-sm font-medium">
               Sign in to your account
             </p>
           </div>

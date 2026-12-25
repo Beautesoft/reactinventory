@@ -389,9 +389,9 @@ function GoodsReceiveTable({
   const headers = tableHeaders[type] || tableHeaders.grn;
 
   return (
-    <div className="overflow-x-auto w-full h-full p-1 rounded-lg shadow-md">
+    <div className="table-shell">
       <Table>
-        <TableHeader className="bg-gray-100 p-2">
+        <TableHeader className="bg-muted/50">
           <TableRow>
             {headers.map((header) => {
               // Determine alignment based on header key and type

@@ -445,11 +445,11 @@ const ReplenishmentReport = () => {
   };
 
   return (
-    <div className="container mx-auto p-6 space-y-6">
+    <div className="page-shell space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Replenishment</h1>
-          <p className="text-gray-600 mt-2">
+          <h1 className="page-title">Replenishment</h1>
+          <p className="text-muted-foreground mt-2">
             Site {loginSiteLabel || "—"} · items at or below reorder minimum
           </p>
         </div>
@@ -665,7 +665,7 @@ const ReplenishmentReport = () => {
             <Button
               onClick={handleGeneratePr}
               disabled={generating || loading || selectedRows.length === 0}
-              className="bg-blue-950 text-white hover:bg-blue-700"
+              className="cursor-pointer"
             >
               {generating ? "Generating..." : "Generate Purchase Requisition"}
             </Button>
@@ -764,7 +764,7 @@ const ReplenishmentReport = () => {
             <Button
               onClick={handleConfirmGeneratePr}
               disabled={generating || preview.lineCount === 0}
-              className="bg-blue-950 text-white hover:bg-blue-700"
+              className="cursor-pointer"
             >
               {generating ? "Posting..." : "Confirm"}
             </Button>

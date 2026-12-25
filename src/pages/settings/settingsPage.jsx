@@ -8,8 +8,8 @@ function SettingsPage() {
 
   if (!isAdmin) {
     return (
-      <div className="container mx-auto p-6">
-        <div className="flex items-center gap-3 text-gray-700">
+      <div className="page-shell">
+        <div className="flex items-center gap-3 text-muted-foreground">
           <Shield className="h-5 w-5" />
           <p>Settings is only available for admin users.</p>
         </div>
@@ -18,7 +18,7 @@ function SettingsPage() {
   }
 
   return (
-    <div className="container mx-auto p-6">
+    <div className="page-shell">
       <UserAuthorization />
     </div>
   );

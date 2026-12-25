@@ -240,14 +240,14 @@ function GoodsTransferOut() {
   return (
     <>
       {initialLoading ? (
-        <div className="flex flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center min-h-[50vh]">
           <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
           <span className="text-gray-600 ml-4 text-sm">Loading...</span>
         </div>
       ) : (
-        <div className="h-screen w-full mt-6 light">
-          <div className="ml-2 mb-7 flex items-center gap-4">
-            <h1 className="text-2xl font-bold text-gray-900">
+        <div className="page-shell">
+          <div className="page-header">
+            <h1 className="page-title">
               {showOwnRecords ? "Verify Records" : "Goods Transfer Out"}
             </h1>
             {showOwnRecords ? (
@@ -261,7 +261,7 @@ function GoodsTransferOut() {
             ) : (
               <Button
                 onClick={handleRoute}
-                className="shrink-0 bg-blue-950 text-white hover:bg-blue-700 cursor-pointer"
+                className="shrink-0 cursor-pointer"
               >
                 + Create New
               </Button>
@@ -275,7 +275,7 @@ function GoodsTransferOut() {
               handleTabChange(value);
             }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+            <div className="page-toolbar">
               <div className="w-[300px] relative">
                 <Input
                   placeholder="Search by Doc no, Ref no, Total qty"
@@ -287,7 +287,7 @@ function GoodsTransferOut() {
               </div>
 
               {!showOwnRecords && (
-                <TabsList className="shrink-0 bg-gray-200 h-[38px] w-[300px]">
+                <TabsList className="shrink-0 h-9 w-[300px]">
                   <TabsTrigger className="cursor-pointer px-4" value="all">
                     All
                   </TabsTrigger>

@@ -1528,7 +1528,7 @@ function ItemMasterForm() {
 
   if (initLoading) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen">
+      <div className="flex flex-col items-center justify-center min-h-[50vh]">
         <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
         <span className="text-gray-600 ml-4 text-sm">Loading...</span>
       </div>
@@ -1536,7 +1536,7 @@ function ItemMasterForm() {
   }
 
   return (
-    <div className="w-full mt-6 px-4 max-w-[1400px] mx-auto pb-20">
+    <div className="page-shell max-w-[1400px] mx-auto pb-20">
       <div className="flex flex-row-reverse items-center justify-between gap-4 mb-8">
         <div className="flex items-center gap-4">
           <Button
@@ -1548,7 +1548,7 @@ function ItemMasterForm() {
             <ArrowLeft className="w-4 h-4" />
           </Button>
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
+            <h1 className="page-title">
               {isEdit ? "Edit Item Master" : "New Item Master"}
             </h1>
             <p className="text-sm text-gray-500">
@@ -1563,7 +1563,7 @@ function ItemMasterForm() {
           <Button
             onClick={handleSubmit}
             disabled={loading}
-            className="bg-blue-950 hover:bg-blue-900 min-w-[100px]"
+            className="min-w-[100px]"
           >
             {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             {isEdit ? "Update Item" : "Create Item"}
@@ -3062,7 +3062,7 @@ function ItemMasterForm() {
           <Button
             onClick={handleSubmit}
             disabled={loading}
-            className="bg-blue-950 hover:bg-blue-900 min-w-[120px]"
+            className="min-w-[120px]"
           >
             {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             {isEdit ? "Update Item" : "Create Item"}

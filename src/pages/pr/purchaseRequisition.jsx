@@ -364,20 +364,20 @@ function PurchaseRequisition() {
   return (
     <>
       {initialLoading ? (
-        <div className="flex flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center min-h-[50vh]">
           <Loader2 className="w-8 h-8 text-gray-500 animate-spin" />
           <span className="text-gray-600 ml-4 text-sm">Loading...</span>
         </div>
       ) : (
-        <div className="h-screen w-full mt-6 light">
-          <div className="ml-2 mb-7 flex items-center gap-4">
-            <h1 className="text-2xl font-bold text-gray-900">
+        <div className="page-shell">
+          <div className="page-header">
+            <h1 className="page-title">
               Purchase Requisition
             </h1>
             {(!isHQUser || mainTab === "pr") && (
               <Button
                 onClick={handleRoute}
-                className="shrink-0 bg-blue-950 text-white hover:bg-blue-700 cursor-pointer"
+                className="shrink-0 cursor-pointer"
               >
                 + Create New
               </Button>
@@ -387,7 +387,7 @@ function PurchaseRequisition() {
           {isHQUser ? (
             // HQ User: Two main tabs structure
             <Tabs value={mainTab} onValueChange={handleMainTabChange} className="w-full">
-              <TabsList className="w-[320px] bg-gray-200 h-[38px] mb-4">
+              <TabsList className="w-[320px] h-9 mb-4">
                 <TabsTrigger className="cursor-pointer px-4" value="pr">
                   Purchase Requisition
                 </TabsTrigger>
@@ -399,7 +399,7 @@ function PurchaseRequisition() {
               <TabsContent value="pr">
                 {/* Nested tabs for PR status */}
                 <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+                  <div className="page-toolbar">
                     <div className="flex flex-wrap gap-4 items-center min-w-0">
                       <div className="w-[280px] relative">
                         <Input
@@ -437,7 +437,7 @@ function PurchaseRequisition() {
                       </Select>
                     </div>
 
-                    <TabsList className="shrink-0 bg-gray-200 h-[38px] w-[460px]">
+                    <TabsList className="shrink-0 h-9 w-[460px]">
                       <TabsTrigger className="cursor-pointer px-4" value="all">All</TabsTrigger>
                       <TabsTrigger className="cursor-pointer px-4" value="open">Open</TabsTrigger>
                       <TabsTrigger className="cursor-pointer px-4" value="posted">Posted</TabsTrigger>
@@ -497,7 +497,7 @@ function PurchaseRequisition() {
               <TabsContent value="approval">
                 {/* Approval tab content with nested tabs */}
                 <Tabs value={approvalTab} onValueChange={handleApprovalTabChange} className="w-full">
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+                  <div className="page-toolbar">
                     <div className="flex flex-wrap gap-4 items-center min-w-0">
                       <div className="w-[280px] relative">
                         <Input
@@ -542,7 +542,7 @@ function PurchaseRequisition() {
                     </div>
 
                     <TabsList
-                      className={`shrink-0 bg-gray-200 h-[38px] ${
+                      className={`shrink-0 h-9 ${
                         showPendingDispatchTab ? "w-[560px]" : "w-[420px]"
                       }`}
                     >
@@ -616,7 +616,7 @@ function PurchaseRequisition() {
           ) : (
             // Non-HQ User: Existing structure unchanged
             <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+              <div className="page-toolbar">
                 <div className="flex flex-wrap gap-4 items-center min-w-0">
                   <div className="w-[280px] relative">
                     <Input
@@ -654,7 +654,7 @@ function PurchaseRequisition() {
                   </Select>
                 </div>
 
-                <TabsList className="shrink-0 bg-gray-200 h-[38px] w-[460px]">
+                <TabsList className="shrink-0 h-9 w-[460px]">
                   <TabsTrigger className="cursor-pointer px-4" value="all">All</TabsTrigger>
                   <TabsTrigger className="cursor-pointer px-4" value="open">Open</TabsTrigger>
                   <TabsTrigger className="cursor-pointer px-4" value="posted">Posted</TabsTrigger>
