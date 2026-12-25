@@ -59,14 +59,17 @@ function mapExpiringBatches(rows, stockItems) {
     });
 }
 
-/** Same gate as sidebar "Replenishment Report" (F10017). */
+/** Same gate as sidebar "Replenishment" (F10017). */
 const canViewReplenishmentReport = () => {
   const userAuths = getUserAuthorizations();
   if (!userAuths || userAuths.length === 0) return true;
-  const authCode = MENU_AUTH_MAPPING["Replenishment Report"];
+  const authCode = MENU_AUTH_MAPPING["Replenishment"] || MENU_AUTH_MAPPING["Replenishment Report"];
   if (!authCode) return true;
   if (hasUserAuthorization(authCode)) return true;
-  return hasUserAuthorizationByName("Replenishment Report");
+  return (
+    hasUserAuthorizationByName("Replenishment") ||
+    hasUserAuthorizationByName("Replenishment Report")
+  );
 };
 
 function DashBoard() {
@@ -213,7 +216,7 @@ function DashBoard() {
             };
           })
           .sort((a, b) => a.quantity - b.quantity || a.stockCode.localeCompare(b.stockCode))
-          .slice(0, 8);
+          .slice(0, 5);
       }
 
       // Calculate top stock items by value

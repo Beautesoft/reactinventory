@@ -1,47 +1,67 @@
 import { test, expect } from "@playwright/test";
 import { loginAsTestUser } from "../helpers/auth.js";
 import { waitForAppReady } from "../helpers/screenshots.js";
-import { selectSiteByOutletLabel, clickGenerateReport } from "../helpers/report.js";
 
 /**
- * Replenishment Report — validation + generate (read-only, no documents posted).
+ * Replenishment — list loads on open for the login site (read-only, no PR posted).
  */
-test.describe("UAT — Replenishment Report", () => {
-  test("requires site, then generates report for login outlet", async ({ page }) => {
+test.describe("UAT — Replenishment", () => {
+  test("opens the login-site list without a search step", async ({ page }) => {
     test.setTimeout(5 * 60_000);
-
-    const outlet = process.env.E2E_OUTLET;
-    if (!outlet) {
-      throw new Error("Set E2E_OUTLET in e2e/.env");
-    }
 
     await loginAsTestUser(page);
     await page.goto("/replenishment-report");
-    await page.getByRole("heading", { name: /Replenishment Report/i }).waitFor({ state: "visible" });
+    await page.getByRole("heading", { name: /Replenishment/i }).waitFor({ state: "visible" });
     await waitForAppReady(page);
 
-    // Generate without site → validation toast
-    await page.getByRole("button", { name: /^Generate Report$/i }).click();
-    await expect(page.getByText(/Please select at least one site/i).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: /Generate Purchase Requisition/i })).toBeVisible({
+      timeout: 90_000,
+    });
 
-    // Select current outlet site and generate
-    await selectSiteByOutletLabel(page, outlet);
-    await clickGenerateReport(page);
-
-    // Results panel or empty-state toast
-    const results = page.getByText(/Replenishment Report Results/i);
-    const emptyToast = page.getByText(/No items below reorder level/i).first();
-    const successToast = page.getByText(/Report generated with \d+ item/i).first();
-
+    const emptyState = page.getByText(/No items below reorder level for this site/i);
+    const listTable = page.getByText(/Replenishment list/i);
     await Promise.race([
-      results.waitFor({ state: "visible", timeout: 90_000 }),
-      emptyToast.waitFor({ state: "visible", timeout: 90_000 }),
-      successToast.waitFor({ state: "visible", timeout: 90_000 }),
+      emptyState.waitFor({ state: "visible", timeout: 90_000 }),
+      listTable.waitFor({ state: "visible", timeout: 90_000 }),
     ]);
 
-    const hasResults = await results.isVisible().catch(() => false);
-    if (hasResults) {
-      await expect(page.getByText(/Selected Sites:/i)).toBeVisible();
+    if (!(await emptyState.isVisible().catch(() => false))) {
+      await expect(page.getByText(/Showing \d+–\d+ of \d+/)).toBeVisible();
+    }
+
+    const generateButton = page.getByRole("button", {
+      name: /Generate Purchase Requisition/i,
+    });
+    if (await generateButton.isEnabled()) {
+      await expect(page.getByRole("columnheader", { name: "Shortfall" })).toBeVisible();
+      const requestQtyInput = page.getByLabel(/Request Qty /i).first();
+      await expect(requestQtyInput).toBeVisible();
+      await expect(requestQtyInput).toHaveValue("");
+
+      await generateButton.click();
+      await expect(page.getByText(/Enter Request Qty for /i)).toBeVisible();
+      await expect(
+        page.getByRole("dialog", { name: /Confirm Purchase Requisition/i })
+      ).toHaveCount(0);
+
+      await page.getByLabel("Select all lines").click();
+      const firstRowCheckbox = page.getByRole("checkbox", { name: /Select /i }).nth(1);
+      await firstRowCheckbox.click();
+      await requestQtyInput.fill("12");
+
+      await generateButton.click();
+      const previewDialog = page.getByRole("dialog", {
+        name: /Confirm Purchase Requisition/i,
+      });
+      await expect(previewDialog).toBeVisible();
+      await expect(previewDialog.getByText("Request To", { exact: true })).toBeVisible();
+      await expect(previewDialog.getByText(/Total Request Qty/i)).toBeVisible();
+      await expect(
+        previewDialog.getByRole("cell", { name: "12", exact: true }).first()
+      ).toBeVisible();
+      await previewDialog.getByRole("button", { name: /^Cancel$/i }).click();
+      await expect(previewDialog).toHaveCount(0);
+      await expect(page).toHaveURL(/replenishment-report/);
     }
   });
 });

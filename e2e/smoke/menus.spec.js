@@ -20,7 +20,7 @@ const MENU_ROUTES = [
   { name: "Item Master", path: "/item-master", heading: /Item Master/i },
   { name: "Stock Balance Report", path: "/stock-balance", heading: /Stock Balance Report/i },
   { name: "Stock Movement Report", path: "/stock-movement", heading: /Stock Movement/i },
-  { name: "Replenishment Report", path: "/replenishment-report", heading: /Replenishment Report/i },
+  { name: "Replenishment", path: "/replenishment-report", heading: /Replenishment/i },
   { name: "Purchase Order", path: "/purchase-order", heading: /Purchase Order/i },
   { name: "Settings", path: "/settings", heading: /User Authorization/i, optional: true },
 ];

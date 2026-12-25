@@ -15,6 +15,8 @@ import { useGto } from "@/context/gtoContext";
 import apiService from "@/services/apiService";
 import { toast } from "sonner";
 import { docStatusLabel, isVoidDocStatus } from "@/utils/utils";
+import { Badge } from "@/components/ui/badge";
+import { isGtiCreatedFromPr } from "@/services/prTransferPost";
 
 function GoodsReceiveTable({
   data,
@@ -180,7 +182,7 @@ function GoodsReceiveTable({
   const handleDetails = (item) => {
     // Derive status for PRs from reqStatus; others from docStatus
     const prStatus = (type === "pr")
-      ? ((item.reqStatus === "Posted" || item.reqStatus === "posted" || item.reqStatus === 7) ? "7" : "0")
+      ? ((item.reqStatus === "Posted" || item.reqStatus === "posted" || item.reqStatus === "Approved" || item.reqStatus === "Rejected" || item.reqStatus === 7) ? "7" : "0")
       : null;
     const status = type === "pr"
       ? prStatus
@@ -577,9 +579,19 @@ function GoodsReceiveTable({
                     <>
                       <TableCell
                         onClick={() => handleDetails(item)}
-                        className="cursor-pointer text-gray-600 hover:text-black underline"
+                        className="cursor-pointer text-gray-600 hover:text-black"
                       >
-                        {item.docNo}
+                        <div className="flex items-center gap-2">
+                          <span className="underline">{item.docNo}</span>
+                          {type === "gti" && isGtiCreatedFromPr(item) ? (
+                            <Badge
+                              variant="secondary"
+                              className="text-xs font-medium no-underline bg-blue-100 text-blue-800 border-blue-200"
+                            >
+                              PR receipt
+                            </Badge>
+                          ) : null}
+                        </div>
                       </TableCell>
                       <TableCell>{dateConvert(item.docDate)}</TableCell>
                       <TableCell>{item.docRef1 || "-"}</TableCell>

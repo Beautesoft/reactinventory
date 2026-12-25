@@ -16,6 +16,11 @@ import {
   weightedInventoryUnitCostFromTransferItem,
 } from "@/utils/itemOnQtyBalance";
 import { pickItemBatch } from "@/utils/itemBatchMatch";
+import {
+  applyShippedBatchesToReceiptLine,
+  groupHqShippedBatches,
+  shippedBatchKey,
+} from "@/utils/gtiShippedBatches";
 
 const trimItemCode = (itemcode) => String(itemcode || "").replace(/0000$/, "");
 
@@ -116,6 +121,87 @@ export const detailLineToProcessedItem = (detail) => {
 
   return item;
 };
+
+/**
+ * Load the batches HQ already shipped for this GTI.
+ * Confirm receipt must use these rows; HQ ItemBatches qty is already reduced.
+ */
+export async function loadHqShippedBatchesByItemUom(docNo, hqSite) {
+  if (!docNo || !hqSite) return new Map();
+
+  const stktrnFilter = {
+    where: {
+      and: [{ trnDocno: docNo }, { storeNo: hqSite }],
+    },
+  };
+  const stktrns = await apiService.get(
+    `Stktrns?filter=${encodeURIComponent(JSON.stringify(stktrnFilter))}`
+  );
+  const hqRows = Array.isArray(stktrns) ? stktrns : [];
+  const batchesByStkTrnId = new Map();
+
+  await Promise.all(
+    hqRows.map(async (row) => {
+      if (row?.id == null) return;
+      const batchFilter = { where: { stkTrnId: row.id } };
+      const batches = await apiService
+        .get(
+          `Stktrnbatches?filter=${encodeURIComponent(JSON.stringify(batchFilter))}`
+        )
+        .catch(() => []);
+      batchesByStkTrnId.set(
+        String(row.id),
+        Array.isArray(batches) ? batches : []
+      );
+    })
+  );
+
+  const grouped = groupHqShippedBatches(hqRows, batchesByStkTrnId);
+
+  const itemCodes = [
+    ...new Set(hqRows.map((row) => trimItemCode(row.itemcode)).filter(Boolean)),
+  ];
+  if (!itemCodes.length) return grouped;
+
+  const batchFilter = {
+    where: {
+      and: [{ siteCode: hqSite }, { itemCode: { inq: itemCodes } }],
+    },
+  };
+  const hqBatches = await apiService
+    .get(`ItemBatches?filter=${encodeURIComponent(JSON.stringify(batchFilter))}`)
+    .catch(() => []);
+  const hqBatchRows = Array.isArray(hqBatches) ? hqBatches : [];
+
+  for (const [key, shipped] of grouped.entries()) {
+    grouped.set(
+      key,
+      shipped.map((batch) => {
+        const match = hqBatchRows.find(
+          (row) =>
+            trimItemCode(row.itemCode) === key.split("|")[0] &&
+            String(row.uom || "").trim() === key.split("|")[1] &&
+            String(row.batchNo || "").trim() === String(batch.batchNo || "").trim()
+        );
+        return {
+          ...batch,
+          expDate: batch.expDate || match?.expDate || null,
+          batchCost:
+            batch.batchCost ||
+            roundBatchUnitCost(match?.batchCost ?? 0),
+        };
+      })
+    );
+  }
+
+  return grouped;
+}
+
+export function applyHqShippedBatchesForReceipt(item, shippedByKey) {
+  return applyShippedBatchesToReceiptLine(item, shippedByKey);
+}
+
+export { shippedBatchKey };
 
 export const calculateFefoBatchesForItem = async (item, hqSite) => {
   if (item.transferType !== "fefo" || getConfigValue("BATCH_NO") !== "Yes") {
@@ -590,7 +676,7 @@ async function applySourceBatchTransfer(
     !stktrnItem.itemBatch || String(stktrnItem.itemBatch).trim() === "";
 
   if (isNoBatch) {
-    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
+    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, hqSite, {
       itemcode: trimmedItemCode,
       sitecode: hqSite,
       uom: stktrnItem.itemUom,
@@ -600,7 +686,7 @@ async function applySourceBatchTransfer(
     return;
   }
 
-  await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
+  await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, hqSite, {
     itemcode: trimmedItemCode,
     sitecode: hqSite,
     uom: stktrnItem.itemUom,
@@ -732,7 +818,7 @@ async function applySourceFefoTransfer(
   for (const batch of specificBatches) {
     if (remaining <= 0) break;
     const take = Math.min(remaining, Number(batch.qty));
-    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
+    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, hqSite, {
       itemcode: trimmedItemCode,
       sitecode: hqSite,
       uom: stktrnItem.itemUom,
@@ -744,7 +830,7 @@ async function applySourceFefoTransfer(
   }
 
   if (remaining > 0) {
-    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, destSite, {
+    await postLoggedBatchQty(stktrnItem.trnDocno, stktrnItem.itemcode, hqSite, {
       itemcode: trimmedItemCode,
       sitecode: hqSite,
       uom: stktrnItem.itemUom,
@@ -894,7 +980,7 @@ export async function persistFefoMemosOnDocumentLines({
   mode,
   stockMovementApplied,
 }) {
-  if (!stockMovementApplied || mode === "hq-only") return;
+  if (!stockMovementApplied) return;
   if (getConfigValue("BATCH_NO") !== "Yes" || !docNo || !details?.length) return;
 
   const processedByLineno = new Map(
@@ -959,10 +1045,18 @@ export async function executeBatchPrTransferPost({ docNo, header, details, mode 
   const destSite = header.tstoreNo;
   const docDate = header.docDate || moment().format("YYYY-MM-DD");
 
+  const shippedByKey =
+    mode === "destination-only" && getConfigValue("BATCH_NO") === "Yes"
+      ? await loadHqShippedBatchesByItemUom(docNo, hqSite)
+      : null;
+
   const processed = await Promise.all(
     details.map(async (d) => {
       const base = detailLineToProcessedItem(d);
-      const withFefo = await calculateFefoBatchesForItem(base, hqSite);
+      const withFefo =
+        mode === "destination-only" && getConfigValue("BATCH_NO") === "Yes"
+          ? applyHqShippedBatchesForReceipt(base, shippedByKey)
+          : await calculateFefoBatchesForItem(base, hqSite);
       return enrichTransferBatchCostsFromSource(withFefo, hqSite);
     })
   );
@@ -1028,7 +1122,7 @@ export async function executeBatchPrTransferPost({ docNo, header, details, mode 
   }
 
   let shouldWriteFefoMemos = stockMovementApplied;
-  if (!shouldWriteFefoMemos && mode !== "hq-only") {
+  if (!shouldWriteFefoMemos) {
     const stkFilter = { where: { trnDocno: docNo } };
     const existingStktrns = await apiService.get(
       `Stktrns?filter=${encodeURIComponent(JSON.stringify(stkFilter))}`
@@ -1039,6 +1133,8 @@ export async function executeBatchPrTransferPost({ docNo, header, details, mode 
       if (mode === "full" && hasDest && hasHq) {
         shouldWriteFefoMemos = true;
       } else if (mode === "destination-only" && hasDest) {
+        shouldWriteFefoMemos = true;
+      } else if (mode === "hq-only" && hasHq) {
         shouldWriteFefoMemos = true;
       }
     }

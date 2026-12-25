@@ -61,6 +61,15 @@ export function AppSidebar() {
 
   // Check if user has authorization for a specific menu item
   const hasAuthorization = (menuTitle) => {
+    if (menuTitle === "Replenishment") {
+      return (
+        hasUserAuthorization("F10017") ||
+        hasUserAuthorization("F10012") ||
+        hasUserAuthorizationByName("Replenishment") ||
+        hasUserAuthorizationByName("Purchase Requisition")
+      );
+    }
+
     const authCode = MENU_AUTH_MAPPING[menuTitle];
     if (!authCode) return true; // If no auth code mapped, allow access
     
@@ -88,6 +97,7 @@ export function AppSidebar() {
       { title: "Stock Usage Memo", url: "/stock-usage-memo", icon: FiFileText },
       { title: "Stock Balance", url: "/stock-balance-live", icon: FiLayers },
       { title: "Purchase Requisition", url: "/purchase-requisition", icon: FiShoppingBag },
+      { title: "Replenishment", url: "/replenishment-report", icon: FiLayers },
       { title: "Stock Take", url: "/stock-take", icon: FiEdit },
       { title: "Item Master", url: "/item-master", icon: FiPackage },
     ].filter(item => hasAuthorization(item.title));
@@ -97,7 +107,7 @@ export function AppSidebar() {
     const reportItems = [
       { title: "Stock Balance Report", url: "/stock-balance", icon: FiBarChart2 },
       { title: "Stock Movement Report", url: "/stock-movement", icon: FiTrendingUp },
-      { title: "Replenishment Report", url: "/replenishment-report", icon: FiLayers },
+      { title: "Replenishment", url: "/replenishment-report", icon: FiLayers },
     ].filter(item => hasAuthorization(item.title));
 
     // If no authorizations found, show all menu items (fallback)
@@ -110,13 +120,14 @@ export function AppSidebar() {
         { title: "Stock Adjustment", url: "/stock-adjustment", icon: FiEdit },
         { title: "Stock Usage Memo", url: "/stock-usage-memo", icon: FiFileText },
         { title: "Stock Balance", url: "/stock-balance-live", icon: FiLayers },
+        { title: "Replenishment", url: "/replenishment-report", icon: FiLayers },
         { title: "Stock Take", url: "/stock-take", icon: FiEdit },
         // { title: "Item Master", url: "/item-master", icon: FiPackage },
       ];
       const fallbackReportItems = [
         { title: "Stock Balance Report", url: "/stock-balance", icon: FiBarChart2 },
         { title: "Stock Movement Report", url: "/stock-movement", icon: FiTrendingUp },
-        { title: "Replenishment Report", url: "/replenishment-report", icon: FiLayers },
+        { title: "Replenishment", url: "/replenishment-report", icon: FiLayers },
       ];
       return [
         { title: "Dashboard", url: "/dashboard", icon: SquareTerminal, isActive: true },

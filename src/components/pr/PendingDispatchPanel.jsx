@@ -115,10 +115,7 @@ export default function PendingDispatchPanel({ searchTerm = "", onCountChange })
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-gray-600">
-        Approved requests ready to ship from HQ. Review items and confirm
-        dispatch when goods are ready to send.
-      </p>
+      <p className="text-sm text-gray-600">Approved PRs ready to ship.</p>
 
       <div className="rounded-md border shadow-sm overflow-x-auto">
         <Table>
@@ -188,12 +185,9 @@ export default function PendingDispatchPanel({ searchTerm = "", onCountChange })
           {confirmRow && (
             <div className="space-y-3 text-sm">
               <p>
-                Ship items for PR{" "}
+                Dispatch PR{" "}
                 <strong>{confirmRow.docRef1 || confirmRow.prNo}</strong> to{" "}
                 <strong>{confirmRow.tstoreNo}</strong>?
-              </p>
-              <p className="text-xs text-gray-500">
-                Transfer ref: {confirmRow.docNo}
               </p>
               {confirmLoading ? (
                 <div className="flex items-center gap-2 py-4 text-gray-500">

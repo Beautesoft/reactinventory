@@ -584,9 +584,6 @@ function PurchaseRequisition() {
                   <TabsContent value="approved">
                     <div className="text-sm text-gray-600 mb-4">
                       Showing Approved PRs by HQ from all sites
-                      {showPrDispatchColumn
-                        ? " — use Dispatch or the Pending Dispatch tab when ready to ship from HQ."
-                        : ""}
                     </div>
                     <GoodsReceiveTable 
                       data={goodsData} 

@@ -50,6 +50,11 @@ import apiService1 from "@/services/apiService1";
 import { prApi, getApprovedQty, resolveReqAppqtyForLoad } from "@/services/prApi";
 import { isHqSupplier } from "@/utils/prGrnBuild";
 
+const isLockedPrStatus = (status) => {
+  const value = String(status || "").trim();
+  return value === "Posted" || value === "Approved" || value === "Rejected";
+};
+
 /** When requesting from HQ, show HQ inventory; otherwise show the logged-in site's items. */
 const getPRStockSiteCode = (suppCode, userDetails) => {
   if (isHqSupplier(suppCode)) {
@@ -554,6 +559,8 @@ const EditDialog = memo(
     urlStatus,
     userDetails,
     approvalMode,
+    allowHqTransferBatch,
+    reqStatus,
   }) => {
     const [batchOptions, setBatchOptions] = useState([]);
     const [selectedBatch, setSelectedBatch] = useState(null);
@@ -696,7 +703,11 @@ const EditDialog = memo(
 
 
       // Traditional batch validation (only if not using batch transfer mode)
-      if (getConfigValue('BATCH_NO') === "Yes" && !userDetails?.manualBatchSelection) {
+      if (
+        allowHqTransferBatch &&
+        getConfigValue('BATCH_NO') === "Yes" &&
+        !userDetails?.manualBatchSelection
+      ) {
         if (!editData.docBatchNo || editData.docBatchNo.trim() === "") {
           errors.push("Batch number is required");
         }
@@ -728,6 +739,7 @@ const EditDialog = memo(
             >
               {urlStatus == 7 &&
               !approvalMode &&
+              reqStatus === "Posted" &&
               userDetails?.isSettingPostedChangePrice === "True"
                 ? "Only price can be modified for posted documents"
                 : approvalMode && urlStatus == 7
@@ -785,7 +797,7 @@ const EditDialog = memo(
                     onChange={(e) => onEditCart(e, "reqdItemprice")}
                     min="0"
                     step="0.01"
-                    disabled={urlStatus == 7 && !approvalMode && userDetails?.isSettingPostedChangePrice !== "True"}
+                    disabled={urlStatus == 7 && !approvalMode && (reqStatus !== "Posted" || userDetails?.isSettingPostedChangePrice !== "True")}
                 />
               </div>
               )}
@@ -814,7 +826,7 @@ const EditDialog = memo(
                 />
               </div>
               {/* Batch Transfer Mode Display (Read-only) */}
-              {getConfigValue('BATCH_NO') === "Yes" && userDetails?.manualBatchSelection && (editData?.itemRemark1 || editData?.ordMemo1) && (
+              {allowHqTransferBatch && getConfigValue('BATCH_NO') === "Yes" && userDetails?.manualBatchSelection && (editData?.itemRemark1 || editData?.ordMemo1) && (
                 <div className="space-y-2">
                   <Label>Batch Transfer Mode</Label>
                   <Input
@@ -832,7 +844,7 @@ const EditDialog = memo(
             </div>
 
             {/* Traditional Batch Number and Expiry Date Section (only when not using batch transfer mode) */}
-            {getConfigValue('BATCH_NO') === "Yes" && !userDetails?.manualBatchSelection && (
+            {allowHqTransferBatch && getConfigValue('BATCH_NO') === "Yes" && !userDetails?.manualBatchSelection && (
               <>
                 <div className="space-y-2">
                   <Label htmlFor="batchno">Batch Number</Label>
@@ -933,7 +945,8 @@ const EditDialog = memo(
                 disabled={
                   urlStatus == 7 &&
                   !approvalMode &&
-                  userDetails?.isSettingPostedChangePrice !== "True"
+                  (reqStatus !== "Posted" ||
+                    userDetails?.isSettingPostedChangePrice !== "True")
                 }
                 />
               </div>
@@ -969,7 +982,6 @@ function AddPR() {
   const userDetails = JSON.parse(localStorage.getItem("userDetails"));
   // Raw ?status= from the URL. Only a fallback for a NEW requisition — see urlStatus below.
   const urlStatusParam = searchParams.get("status") || 0;
-  const approvalParam = searchParams.get("approval") === "1";
 
   // State management
   const [activeTab, setActiveTab] = useState("detail");
@@ -1100,7 +1112,7 @@ function AddPR() {
   // fallback for a NEW requisition. Every field lock reads this, so a stale link can
   // neither unlock a posted PR nor lock an open one.
   const urlStatus = id
-    ? (formData.reqStatus === "Posted" || formData.reqStatus === "Approved" ? 7 : 0)
+    ? (isLockedPrStatus(formData.reqStatus) ? 7 : 0)
     : urlStatusParam;
 
   const [cartData, setCartData] = useState([]);
@@ -1190,8 +1202,12 @@ function AddPR() {
   useEffect(() => {
     const isHQUser = userDetails?.siteCode?.includes('HQ');
     const isPostedStatus = formData.reqStatus === 'Posted';
-    setApprovalMode(isHQUser && (isPostedStatus || approvalParam));
-  }, [formData.reqStatus, userDetails, approvalParam]);
+    setApprovalMode(isHQUser && isPostedStatus);
+  }, [formData.reqStatus, userDetails]);
+
+  // HQ assigns outgoing batches only when Request To is HQ. Supplier PRs receive batch on GRN.
+  const showHqTransferBatch =
+    getConfigValue("BATCH_NO") === "Yes" && isHqSupplier(formData.suppCode);
 
   // Default unset approved qty to requested qty when entering approval (preserve user-edited values including 0)
   useEffect(() => {
@@ -1298,7 +1314,7 @@ function AddPR() {
       // Determine approval mode based on PR data before loading suppliers
       const isHQUser = userDetails?.siteCode?.includes('HQ');
       const isPostedStatus = pr?.reqStatus === 'Posted';
-      const currentApprovalMode = isHQUser && (isPostedStatus || approvalParam);
+      const currentApprovalMode = isHQUser && isPostedStatus;
 
       // Load suppliers first with the correct approval mode
       // This ensures suppliers are ready when formData is set
@@ -1627,9 +1643,7 @@ function AddPR() {
 
   // Reload item catalog when supplier changes or when an editable PR loads
   useEffect(() => {
-    const isViewOnly =
-      formData.reqStatus === "Posted" || formData.reqStatus === "Approved";
-    if (isViewOnly) return;
+    if (isLockedPrStatus(formData.reqStatus)) return;
     loadItems(formData.suppCode);
   }, [formData.suppCode, formData.reqStatus]);
 
@@ -1659,6 +1673,10 @@ function AddPR() {
     // Prevent outlets from using batch selection - only HQ in approval mode can select batches
     if (!approvalMode) {
       toast.error("Batch selection is only available during HQ approval");
+      return;
+    }
+    if (!isHqSupplier(formData.suppCode)) {
+      toast.error("Enter batch on the GRN when goods arrive");
       return;
     }
     
@@ -2294,6 +2312,10 @@ function AddPR() {
 
   // Save PR
   const handleSave = async () => {
+    if (id && isLockedPrStatus(formData.reqStatus)) {
+      toast.error("This Purchase Requisition cannot be changed");
+      return;
+    }
     if (cartData.length === 0) {
       toast.error("Please add at least one item");
       return;
@@ -2330,6 +2352,10 @@ function AddPR() {
 
   // Post PR
   const handlePost = async () => {
+    if (id && isLockedPrStatus(formData.reqStatus)) {
+      toast.error("This Purchase Requisition cannot be changed");
+      return;
+    }
     if (cartData.length === 0) {
       toast.error("Please add at least one item");
       return;
@@ -2409,7 +2435,10 @@ function AddPR() {
         }
 
         // Validate batch selection matches approved quantity for specific batch mode
-        if (getConfigValue('BATCH_NO') === "Yes" && approvedQty > 0) {
+        if (
+          showHqTransferBatch &&
+          approvedQty > 0
+        ) {
           const isSpecificBatch = (item.itemRemark1 || item.ordMemo1)?.startsWith("specific");
           
           if (isSpecificBatch) {
@@ -2680,6 +2709,10 @@ function AddPR() {
 
   // Handle reverting from specific batch selection back to FEFO mode
   const handleRevertToFEFO = (index, cartItem) => {
+    if (!isHqSupplier(formData.suppCode)) {
+      toast.error("Enter batch on the GRN when goods arrive");
+      return;
+    }
     const uom = cartItem.docUom || "";
     
     setCartData(prev => prev.map((item, idx) => 
@@ -2701,6 +2734,10 @@ function AddPR() {
 
   // Handle batch selection editing for cart items (in approval mode)
   const handleEditBatchSelection = async (index, cartItem) => {
+    if (!isHqSupplier(formData.suppCode)) {
+      toast.error("Enter batch on the GRN when goods arrive");
+      return;
+    }
     // Use approved quantity if in approval mode, otherwise use requested quantity
     const qty = approvalMode 
       ? getApprovedQty(cartItem)
@@ -2857,8 +2894,8 @@ function AddPR() {
     );
   }
 
-  // Check if status is Posted or Approved (for view-only mode)
-  const isViewOnlyStatus = formData.reqStatus === "Posted" || formData.reqStatus === "Approved";
+  // Posted, Approved, and Rejected PRs are view-only.
+  const isViewOnlyStatus = isLockedPrStatus(formData.reqStatus);
 
   return (
     <div className="container mx-auto p-6 space-y-6">
@@ -2870,8 +2907,10 @@ function AddPR() {
                 ? "View Approved Purchase Requisition" 
                 : "Approve Purchase Requisition")
             : isViewOnlyStatus
-            ? (formData.reqStatus === "Approved" 
-                ? "View Approved Purchase Requisition" 
+            ? (formData.reqStatus === "Approved"
+                ? "View Approved Purchase Requisition"
+                : formData.reqStatus === "Rejected"
+                ? "View Rejected Purchase Requisition"
                 : "View Posted Purchase Requisition")
             : (id ? "Edit Purchase Requisition" : "Add Purchase Requisition")}
         </h1>
@@ -2885,8 +2924,8 @@ function AddPR() {
           </Button>
           
           {approvalMode ? (
-            // Approval mode buttons - hide all except Cancel if status is Approved
-            formData.reqStatus === "Approved" ? null : (
+            // Approval mode buttons - hide all except Cancel unless the PR is still Posted
+            formData.reqStatus !== "Posted" ? null : (
               <>
                 <Button
                   disabled={saveLoading || cartData.length === 0}
@@ -2944,7 +2983,7 @@ function AddPR() {
                     id ? "Update" : "Save"
                   )}
                 </Button>
-                {formData.reqStatus !== "Posted" && formData.reqStatus !== "Approved" && (
+                {!isLockedPrStatus(formData.reqStatus) && (
                   <Button
                     variant="secondary"
                     onClick={handlePost}
@@ -3202,7 +3241,11 @@ function AddPR() {
                   onPriceChange={handlePriceChange}
                   onExpiryDateChange={(e, index) => handleExpiryDateChange(e, index)}
                   onAddToCart={addToCart}
-                  onBatchSelection={approvalMode ? handleBatchSelection : null}
+                  onBatchSelection={
+                    approvalMode && isHqSupplier(formData.suppCode)
+                      ? handleBatchSelection
+                      : null
+                  }
                   onRemoveBatchSelection={(index) => {
                     setStockList(prev => prev.map((item, idx) => 
                       idx === index ? { ...item, selectedBatches: null } : item
@@ -3430,8 +3473,8 @@ function AddPR() {
                   <TableHead>Discount %</TableHead>
                   <TableHead>Discount Amt</TableHead>
                   {userDetails?.isSettingViewPrice === "True" && <TableHead>Amount</TableHead>}
-                  {getConfigValue('BATCH_NO') === "Yes" && <TableHead>Batch Mode</TableHead>}
-                  {getConfigValue('BATCH_NO') === "Yes" && <TableHead>Batch No</TableHead>}
+                  {showHqTransferBatch && <TableHead>Batch Mode</TableHead>}
+                  {showHqTransferBatch && <TableHead>Batch No</TableHead>}
                   <TableHead>Remarks</TableHead>
                     {!isViewOnlyStatus && <TableHead>Actions</TableHead>}
                   </TableRow>
@@ -3487,7 +3530,7 @@ function AddPR() {
                     {userDetails?.isSettingViewPrice === "True" && (
                       <TableCell>{parseFloat(item.reqdAmt || 0).toFixed(2)}</TableCell>
                     )}
-                    {getConfigValue('BATCH_NO') === "Yes" && (
+                    {showHqTransferBatch && (
                       <TableCell>
                         {(item.itemRemark1 || item.ordMemo1)?.startsWith("specific") ? (
                           <div className="flex items-center space-x-2">
@@ -3558,7 +3601,7 @@ function AddPR() {
                         )}
                       </TableCell>
                     )}
-                    {getConfigValue('BATCH_NO') === "Yes" && (
+                    {showHqTransferBatch && (
                       <TableCell>{item.docBatchNo || "-"}</TableCell>
                     )}
                     <TableCell>{item.itemRemark || "-"}</TableCell>
@@ -3644,22 +3687,19 @@ function AddPR() {
             <DialogTitle>Confirm PR Approval</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
-            <p>Are you sure you want to approve this Purchase Requisition?</p>
+            <p>
+              {isHqSupplier(formData.suppCode)
+                ? getConfigValue("PR_USE_DELIVERY_ORDER")
+                  ? "Approve this PR? A transfer will be created for the requesting store."
+                  : "Approve this PR? Stock will move from HQ to the requesting store."
+                : "Approve this PR? An open GRN will be created at the requesting store."}
+            </p>
             {isHqSupplier(formData.suppCode) ? (
               <>
-                <div className="bg-blue-50 border border-blue-200 rounded-md p-3">
-                  <p className="text-sm text-blue-800">
-                    <strong>Note:</strong>{" "}
-                    {getConfigValue("PR_USE_DELIVERY_ORDER")
-                      ? "A transfer document will be created for the requesting store. Dispatch from HQ when ready to ship; the store confirms receipt when goods arrive. If HQ has not shipped yet, the store's receipt confirmation will update stock at both sites."
-                      : "Stock will move from HQ to the requesting store immediately on approval."}
-                  </p>
-                </div>
                 {getConfigValue("PR_USE_DELIVERY_ORDER") && (
-                  <div className="flex items-start space-x-2 rounded-md border border-orange-200 bg-orange-50 p-3">
+                  <div className="flex items-center space-x-2 rounded-md border border-orange-200 bg-orange-50 p-3">
                     <Checkbox
                       id="dispatch-immediately"
-                      className="mt-0.5"
                       checked={dispatchImmediately}
                       onCheckedChange={(checked) =>
                         setDispatchImmediately(Boolean(checked))
@@ -3667,13 +3707,9 @@ function AddPR() {
                     />
                     <label
                       htmlFor="dispatch-immediately"
-                      className="text-sm text-orange-900 cursor-pointer leading-snug"
+                      className="text-sm text-orange-900 cursor-pointer"
                     >
-                      <span className="font-medium">Dispatch immediately</span>
-                      <span className="block text-xs text-orange-800 mt-0.5">
-                        Ship from HQ now when goods are ready. Leave unchecked to
-                        dispatch later from the Pending Dispatch tab.
-                      </span>
+                      Dispatch immediately
                     </label>
                   </div>
                 )}
@@ -3741,11 +3777,9 @@ function AddPR() {
                 </div>
               </>
             ) : (
-              <div className="bg-blue-50 border border-blue-200 rounded-md p-3 space-y-2">
+              <div className="bg-blue-50 border border-blue-200 rounded-md p-3">
                 <p className="text-sm text-blue-800">
-                  <strong>Note:</strong> A{" "}
-                  <strong>Goods Receive Note (GRN)</strong> will be created at the
-                  requesting outlet (
+                  GRN at{" "}
                   <strong>
                     {resolveSiteName(
                       formData.itemsiteCode,
@@ -3753,10 +3787,7 @@ function AddPR() {
                       formData.itemsiteCode
                     )}
                   </strong>
-                  ). The outlet posts the GRN when goods arrive — stock is added at
-                  the outlet only; <strong>HQ stock is not deducted</strong>.
-                </p>
-                <p className="text-xs text-blue-700">
+                  {" · "}
                   Supplier: {formData.supplierName || formData.suppCode || "—"}
                 </p>
               </div>
@@ -3805,26 +3836,14 @@ function AddPR() {
           </DialogHeader>
           <div className="space-y-3 text-sm text-gray-700">
             <p>
-              <strong>{approvalSuccessDialog?.reqNo}</strong> was approved
-              successfully.
-            </p>
-            <p>
-              Transfer{" "}
-              <strong>{approvalSuccessDialog?.gtiDocNo}</strong> created for{" "}
-              <strong>{approvalSuccessDialog?.outletSite || "—"}</strong>.
+              <strong>{approvalSuccessDialog?.reqNo}</strong> approved. Transfer{" "}
+              <strong>{approvalSuccessDialog?.gtiDocNo}</strong> created.
             </p>
             {approvalSuccessDialog?.hqDispatched ? (
-              <div className="rounded-md border border-green-200 bg-green-50 p-3 text-green-900 text-xs">
-                Goods dispatched from HQ.{" "}
-                {approvalSuccessDialog?.outletSite || "The store"} will confirm
-                receipt when they arrive.
-              </div>
-            ) : (
-              <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-blue-900 text-xs">
-                Dispatch from the Pending Dispatch tab when ready to ship, or
-                click Dispatch now below.
-              </div>
-            )}
+              <p className="text-sm text-gray-600">
+                HQ has dispatched. The store will confirm receipt.
+              </p>
+            ) : null}
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button
@@ -3911,6 +3930,8 @@ function AddPR() {
         urlStatus={urlStatus}
         userDetails={userDetails}
         approvalMode={approvalMode}
+        allowHqTransferBatch={isHqSupplier(formData.suppCode)}
+        reqStatus={formData.reqStatus}
       />
 
       {/* Batch Selection Dialog */}

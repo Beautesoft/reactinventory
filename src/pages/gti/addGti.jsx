@@ -54,7 +54,9 @@ import {
   closeDeliveryOrder,
 } from "@/services/prTransferPost";
 import {
+  applyHqShippedBatchesForReceipt,
   enrichTransferBatchCostsFromSource,
+  loadHqShippedBatchesByItemUom,
   persistFefoMemosOnDocumentLines,
 } from "@/services/gtiBatchTransferEngine";
 import ReverseDocumentButton from "@/components/ReverseDocumentButton";
@@ -642,6 +644,7 @@ function AddGti({ docData }) {
     skipHqOnPost: false,
     legacyDoDocNo: null,
   });
+  const [shippedBatchByItem, setShippedBatchByItem] = useState({});
   const [itemTotal, setItemTotal] = useState(0);
   const [cartItems, setCartItems] = useState([]);
   const [searchValue, setSearchValue] = useState("");
@@ -987,6 +990,55 @@ function AddGti({ docData }) {
     stockHdrs.docRemk1,
     stockHdrs.fstoreNo,
     stockHdrs.docStatus,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadShippedBatches = async () => {
+      if (
+        !prDoGtiInfo.hqDispatchDone ||
+        !stockHdrs.docNo ||
+        !stockHdrs.fstoreNo
+      ) {
+        setShippedBatchByItem({});
+        return;
+      }
+
+      try {
+        const shippedByKey = await loadHqShippedBatchesByItemUom(
+          stockHdrs.docNo,
+          stockHdrs.fstoreNo
+        );
+        if (cancelled) return;
+
+        const next = {};
+        for (const [key, batches] of shippedByKey.entries()) {
+          const itemCode = key.split("|")[0];
+          if (!itemCode) continue;
+          if (!next[itemCode]) next[itemCode] = [];
+          for (const batch of batches) {
+            const batchNo = String(batch.batchNo || "").trim() || "No Batch";
+            if (!next[itemCode].includes(batchNo)) {
+              next[itemCode].push(batchNo);
+            }
+          }
+        }
+        setShippedBatchByItem(next);
+      } catch (err) {
+        console.error("Error loading shipped batches:", err);
+        if (!cancelled) setShippedBatchByItem({});
+      }
+    };
+
+    loadShippedBatches();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    prDoGtiInfo.hqDispatchDone,
+    stockHdrs.docNo,
+    stockHdrs.fstoreNo,
   ]);
 
   useEffect(() => {
@@ -2408,6 +2460,24 @@ function AddGti({ docData }) {
       urlStatusType: typeof urlStatus
     });
 
+    const openPrDoGti =
+      prDoGtiInfo.isPrDoGti &&
+      stockHdrs.docStatus !== 7 &&
+      stockHdrs.docStatus !== "7" &&
+      !isVoidDocStatus(stockHdrs.docStatus);
+    if (openPrDoGti && type === "save") {
+      toast.error("This Purchase Requisition transfer cannot be edited");
+      return;
+    }
+    if (
+      openPrDoGti &&
+      type === "post" &&
+      (hqUser || !prDoGtiInfo.hqDispatchDone)
+    ) {
+      toast.error("Confirm receipt after HQ has shipped");
+      return;
+    }
+
     // NEW: Handle posted document editing - Check at the very beginning
     // Decide from the DATABASE status only. urlStatus is read from ?status= in the
     // URL, so a stale list link dragged an open document onto the edit-posted route
@@ -2658,11 +2728,20 @@ function AddGti({ docData }) {
         }
 
         let batchId;
-        
-        // Pre-calculate FEFO batches for all items
+
+        // After HQ dispatch, receive the batches that already left HQ.
+        // Do not recalculate FEFO from remaining HQ stock.
+        const shippedByKey =
+          skipHqPost && getConfigValue("BATCH_NO") === "Yes"
+            ? await loadHqShippedBatchesByItemUom(docNo, stockHdrs.fstoreNo)
+            : null;
+
         const processedDetails = await Promise.all(
           details.map(async (item) => {
-            const withFefo = await calculateFefoBatches(item);
+            const withFefo =
+              skipHqPost && getConfigValue("BATCH_NO") === "Yes"
+                ? applyHqShippedBatchesForReceipt(item, shippedByKey)
+                : await calculateFefoBatches(item);
             return enrichTransferBatchCostsFromSource(
               withFefo,
               stockHdrs.fstoreNo
@@ -3197,11 +3276,12 @@ function AddGti({ docData }) {
     } catch (err) {
       console.error("onSubmit error:", err);
       toast.error(
-        type === "post"
-          ? "Failed to post"
-          : urlDocNo
-          ? "Failed to update"
-          : "Failed to create"
+        err?.message ||
+          (type === "post"
+            ? "Failed to post"
+            : urlDocNo
+            ? "Failed to update"
+            : "Failed to create")
       );
     } finally {
       // Reset loading states
@@ -4932,9 +5012,15 @@ function AddGti({ docData }) {
   const isHqDispatchView =
     isOpenPrDoGti && hqUser && !prDoGtiInfo.hqDispatchDone;
   const showDoOutButton = isHqDispatchView;
-  const showPostButton = !isOpenPrDoGti || !hqUser;
   const isPrReceiptView =
     isOpenPrDoGti && !hqUser && prDoGtiInfo.hqDispatchDone;
+  // PR delivery-order GTIs are created by HQ approval. Outlet receipt and
+  // post-dispatch HQ view must not edit lines the way a regular GTI does.
+  const isPrDoReadOnly = isOpenPrDoGti;
+  const showPostButton = isOpenPrDoGti
+    ? isPrReceiptView
+    : true;
+  const headerLocked = urlStatus == 7 || isPrDoReadOnly;
 
   return (
     <>
@@ -4952,11 +5038,15 @@ function AddGti({ docData }) {
                 ? `Dispatch to ${stockHdrs.tstoreNo || "outlet"}`
                 : isPrReceiptView
                   ? "Confirm Goods Receipt"
-                  : urlStatus == 7
-                    ? "View Goods Transfer In"
-                    : urlStatus == 0
-                      ? "Update Goods Transfer In"
-                      : "Add Goods Transfer In"}
+                  : isOpenPrDoGti && hqUser && prDoGtiInfo.hqDispatchDone
+                    ? "Waiting for store receipt"
+                    : isOpenPrDoGti && !hqUser
+                      ? "Waiting for HQ shipment"
+                      : urlStatus == 7
+                        ? "View Goods Transfer In"
+                        : urlStatus == 0
+                          ? "Update Goods Transfer In"
+                          : "Add Goods Transfer In"}
             </h1>
             <div className="flex gap-4">
               <Button
@@ -4988,7 +5078,7 @@ function AddGti({ docData }) {
                   )}
                 </Button>
               )}
-              {!isHqDispatchView && (
+              {!isPrDoReadOnly && (
                 <Button
                   disabled={(stockHdrs.docStatus === 7 ) || isVoidDocStatus(stockHdrs.docStatus) || saveLoading || doOutLoading}
                   onClick={(e) => {
@@ -5038,15 +5128,18 @@ function AddGti({ docData }) {
                   : "border-blue-200 bg-blue-50 text-blue-900"
               }`}
             >
-              <p className="font-medium">Stock transfer from Purchase Requisition</p>
-              <p className="mt-1 text-xs">
+              <p className="font-medium">
                 {prDoGtiInfo.hqDispatchDone
                   ? hqUser
-                    ? `Dispatch completed. Waiting for ${stockHdrs.tstoreNo || "the store"} to confirm receipt.`
-                    : "HQ has shipped these items. Confirm receipt here after the delivery arrives."
+                    ? "Dispatched. Waiting for the store to confirm receipt."
+                    : "HQ has shipped. Confirm receipt when goods arrive."
                   : hqUser
-                  ? "Review items below and click Dispatch when ready to ship. You can also dispatch from the Pending Dispatch tab."
-                  : "Waiting for HQ to ship. Confirm receipt only after the goods arrive. If HQ has not shipped yet, confirming here will adjust stock at both sites."}
+                    ? "Click Dispatch when ready to ship."
+                    : "Waiting for HQ to ship."}
+              </p>
+              <p className="mt-1">
+                PR {stockHdrs.docRef1 || "-"} · From {stockHdrs.fstoreNo || "-"} · To{" "}
+                {stockHdrs.tstoreNo || "-"}
               </p>
             </div>
           )}
@@ -5111,9 +5204,9 @@ function AddGti({ docData }) {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>GR Ref 1</Label>
+                    <Label>{isOpenPrDoGti ? "PR No" : "GR Ref 1"}</Label>
                     <Input
-                      disabled={urlStatus == 7}
+                      disabled={headerLocked}
                       placeholder="Enter GR Ref 1"
                       value={stockHdrs.docRef1}
                       onChange={(e) =>
@@ -5187,7 +5280,7 @@ function AddGti({ docData }) {
                     <Label>GR Ref 2</Label>
                     <Input
                       placeholder="Enter GR Ref 2"
-                      disabled={urlStatus == 7}
+                      disabled={headerLocked}
                       value={stockHdrs.docRef2}
                       onChange={(e) =>
                         setStockHdrs((prev) => ({
@@ -5242,7 +5335,7 @@ function AddGti({ docData }) {
                   <Label>Remarks</Label>
                   <Input
                     placeholder="Enter remarks"
-                    disabled={urlStatus == 7}
+                    disabled={headerLocked}
                     value={stockHdrs.docRemk1}
                     onChange={(e) =>
                       setStockHdrs((prev) => ({
@@ -5270,7 +5363,7 @@ function AddGti({ docData }) {
                   </CardContent>
                 </Card>
               )}
-              {urlStatus != 7 && stockHdrs.fstoreNo && !isHqDispatchView && (
+              {urlStatus != 7 && stockHdrs.fstoreNo && !isPrDoReadOnly && (
                 <Card className={"p-0 gap-0"}>
                   <CardTitle className={"ml-4 pt-4 text-xl"}>
                     Select Items{" "}
@@ -5423,7 +5516,7 @@ function AddGti({ docData }) {
             </TabsContent>
           </Tabs>
           {/* Move the Add Item Details button to the top right above the table */}
-          {cartData.length > 0 && !isHqDispatchView && (
+          {cartData.length > 0 && !isPrDoReadOnly && (
             <div className="flex justify-end my-5 space-x-2">
               {selectedRows.length > 0 && (urlStatus != 7 || (urlStatus == 7 && userDetails?.isSettingPostedChangePrice === "True")) && (
                 <>
@@ -5442,12 +5535,16 @@ function AddGti({ docData }) {
           {cartData.length > 0 && (
             <div className="rounded-md border border-slate-200 bg-slate-50/50 shadow-sm hover:shadow-md transition-shadow duration-200 mb-15">
               <CardTitle className="text-xl px-2 py-3">
-                {isHqDispatchView ? "Items to Dispatch" : "Selected Items"}
+                {isHqDispatchView
+                  ? "Items to Dispatch"
+                  : isPrReceiptView
+                    ? "Items to Receive"
+                    : "Selected Items"}
               </CardTitle>
               <Table>
                 <TableHeader className="bg-slate-100">
                   <TableRow className="border-b border-slate-200">
-                    {!isHqDispatchView &&
+                    {!isPrDoReadOnly &&
                     (urlStatus != 7 || (urlStatus == 7 && userDetails?.isSettingPostedChangePrice === "True")) ? (
                       <TableHead>
                         <input
@@ -5491,7 +5588,7 @@ function AddGti({ docData }) {
                     {/* NEW: Transfer Type column instead of batch columns */}
                     <TableHead>Transfer Type</TableHead>
                     <TableHead>Remarks</TableHead>
-                    {!isHqDispatchView &&
+                    {!isPrDoReadOnly &&
                     (urlStatus != 7 || (urlStatus == 7 && userDetails?.isSettingPostedChangePrice === "True")) ? (
                       <TableHead>Action</TableHead>
                     ) : null}
@@ -5516,7 +5613,7 @@ function AddGti({ docData }) {
                           key={index}
                           className="hover:bg-slate-100/50 transition-colors duration-150 border-b border-slate-200"
                         >
-                          {!isHqDispatchView &&
+                          {!isPrDoReadOnly &&
                           (urlStatus != 7 || (urlStatus == 7 && userDetails?.isSettingPostedChangePrice === "True")) ? (
                             <TableCell>
                               <input
@@ -5558,7 +5655,12 @@ function AddGti({ docData }) {
                           )}
                           {/* NEW: Transfer Type column instead of batch columns */}
                           <TableCell>
-                            {item.transferType === 'specific' ? (
+                            {prDoGtiInfo.hqDispatchDone &&
+                            (shippedBatchByItem[item.itemcode] || []).length > 0 ? (
+                              <Badge variant="secondary" className="text-xs">
+                                Batch {(shippedBatchByItem[item.itemcode] || []).join(", ")}
+                              </Badge>
+                            ) : item.transferType === 'specific' ? (
                               <div className="flex items-center space-x-2">
                                 <Badge variant="secondary" className="text-xs">
                                   Specific Batches
@@ -5579,7 +5681,7 @@ function AddGti({ docData }) {
                             )}
                           </TableCell>
                           <TableCell>{item.itemRemark ?? "-"}</TableCell>
-                          {!isHqDispatchView &&
+                          {!isPrDoReadOnly &&
                           (urlStatus != 7 || (urlStatus == 7 && userDetails?.isSettingPostedChangePrice === "True")) ? (
                             <TableCell>
                               <div className="flex gap-2">
@@ -5610,7 +5712,7 @@ function AddGti({ docData }) {
                       <TableRow className="bg-slate-100 font-medium">
                         <TableCell
                           colSpan={
-                            !isHqDispatchView &&
+                            !isPrDoReadOnly &&
                             (urlStatus != 7 ||
                               (urlStatus == 7 &&
                                 userDetails?.isSettingPostedChangePrice ===
@@ -5635,7 +5737,8 @@ function AddGti({ docData }) {
                         {/* NEW: Transfer Type column instead of batch columns */}
                         <TableCell />
                         <TableCell />
-                        {urlStatus != 7 || (urlStatus == 7 && userDetails?.isSettingPostedChangePrice === "True") ? (
+                        {!isPrDoReadOnly &&
+                        (urlStatus != 7 || (urlStatus == 7 && userDetails?.isSettingPostedChangePrice === "True")) ? (
                           <TableCell />
                         ) : null}
                       </TableRow>
